@@ -343,44 +343,6 @@ The migration does not add an avatar Storage UPDATE policy. Current profile uplo
 6. Build rubric-based AI marking, partial-credit feedback, and human review.
 7. Build results, model-answer release, revision recommendations, and admin analytics.
 8. Test authorization, RLS, deadline enforcement, prompt-injection handling, marking quality, and cost controls before production release.
-<<<<<<< HEAD
-
-
-## 13. Phase 5 — security hardening and upload capacity (20 December 2026)
-
-**Owner decision:** retain username login. Owner approved implementation of the security fixes and repository changes. This is a staged change set on branch `phase-5-security-hardening`; it has not been merged into `main`, deployed to Netlify, or applied to the live Supabase project.
-
-### Changes prepared in this branch
-
-- Username login now calls a server-side `username-login` Supabase Edge Function. Email login remains direct through Supabase Auth.
-- Registration and profile editing no longer call the public `is_username_available` RPC. The database unique constraint and signup/profile write path remain the final uniqueness authority.
-- The Edge Function resolves usernames using the service-role key only on the server, performs password verification through Supabase Auth, returns generic invalid-credential responses, and never returns an email address. Email-not-confirmed responses are generic and instruct the user to use email login to resend confirmation.
-- Migration 004 revokes browser execution of `resolve_login_email(text)` and `is_username_available(text)`; only `service_role` can execute the resolver. It adds a private rate-limit table and a service-role-only RPC allowing 10 attempts per IP per five-minute window.
-- Edge Function CORS is restricted to explicitly configured origins. It uses the Supabase-provided service-role secret server-side and has `verify_jwt = false` because it is an unauthenticated login endpoint with its own Origin/rate-limit checks.
-- PDF validation checks the actual `%PDF-` header and a 50 MB frontend limit. Thumbnail input checks JPEG/PNG/WebP signatures and a 5 MB source limit before image decode/re-encoding. These browser checks do not replace server-side malware/content scanning.
-- Shared signed PDF preview URL helper caps requested expiry to 10 minutes. Download URLs remain one minute.
-- Migration 004 raises `revision-docs` and `past-papers` to 50 MB and `thumbnails` to 5 MB without changing bucket visibility or MIME allowlists.
-- README now documents actual features, setup, Storage limits, migration/function deployment, environment variables and security notes.
-
-### Rollout steps still required
-
-1. Review and apply `supabase/migrations/004_increase_upload_limits.sql` in Supabase SQL Editor. Migration 003 is already applied and must not be rerun.
-2. Deploy `supabase/functions/username-login` with Supabase CLI and configure `SMARTSTUDY_ALLOWED_ORIGINS` for the production origin and any required preview origin.
-3. Verify Storage limits and function grants in Supabase.
-4. Test username and email login, invalid credentials, unconfirmed email, throttling, disallowed origins, registration duplicate usernames, profile username changes, student/admin authorization, and PDF/image upload boundaries.
-5. Enable Supabase leaked-password protection in the Auth dashboard and test password flows.
-6. Build and deploy the frontend branch after verification.
-
-### Verification status and caveats
-
-- Live SQL inspection confirmed the original `resolve_login_email(text)` and `is_username_available(text)` functions were SECURITY DEFINER and executable by `anon` and `authenticated`; the resolver returned the profile email for a username.
-- No production database mutation, Storage-setting change, Edge Function deployment, or Netlify deployment has been performed as part of this branch preparation.
-- The production project currently has no Edge Functions according to the previous audit.
-- The current environment could not clone the GitHub repository through the container network, so local npm install/build and browser/E2E testing have not been completed. Do not describe this branch as build-verified or penetration-tested.
-- The migration and Edge Function must be reviewed and applied/deployed before username login on the updated frontend can work in production. Until then, keep the current production frontend unchanged.
-- Browser-side PDF/image checks can be bypassed by a malicious client; the Storage object-size limits and RLS remain the enforcement boundary. For strict content verification, add a server-side scanner/processor before publishing untrusted documents.
-- The persistent login limiter is per IP. Supabase Auth built-in rate limits should remain enabled as a second layer; consider edge/WAF-level controls for distributed abuse and CAPTCHA if attack patterns warrant it.
-
 
 
 ## 13. Phase 5 — approved security hardening (20 December 2026)
@@ -413,5 +375,70 @@ The migration does not add an avatar Storage UPDATE policy. Current profile uplo
 - PDF/image signature checks are not full malware scanning or structural validation. The PDF validation function runs after direct upload into a private bucket and before creating the published document row.
 - Public thumbnail visibility is unchanged; do not store sensitive images in that bucket.
 - No production database, Storage setting, Edge Function deployment, or Netlify deployment was changed as part of preparing this branch.
-=======
->>>>>>> d665e2be8b98d327b79b07d7907a7183df1987d3
+
+## 14. Modular catalogue hierarchy — implementation handoff (20 December 2026)
+
+**Status: database audit completed; first implementation bundle generated for local review; not build-verified and not production-applied.** The owner requested strict separation by:
+
+**University → Course → Year of Study (1–4) → Semester (1–2).**
+
+The owner explicitly instructed that no application-code updates may be pushed to Git. Only this context file may be updated in Git. Do not push application source, migration files, branches, or ZIP contents; do not merge, deploy, or apply SQL.
+
+### Live schema findings (read-only, 20 December 2026)
+
+- Live Supabase project: `wbyfeycflapbsaamtqga`.
+- `public.units.year_of_study` and `public.units.semester` are nullable.
+- Existing constraints allowed years 1–10 and semesters 1–4.
+- Read-only data check found no NULL or out-of-range values in `units` or `profiles`.
+- `public.units` has `course_id` but no direct `university_id`. University is currently derived through `units.course_id → courses.university_id`.
+- `public.profiles` already has university, course, year and semester fields.
+- Migration history listing returned no rows; do not infer 003/004 are unapplied. Owner confirmed Migration 003 was applied, and Migration 004 exists in the prepared Phase 5 source. Never recreate or rerun migrations 003/004.
+
+### Intended schema change in Migration 005
+
+The generated initial `supabase/migrations/005_modular_hierarchy.sql`:
+- Adds `units.university_id`, backfilled from the owning course.
+- Adds a unique key on `courses(id, university_id)` and a composite FK from `units(course_id, university_id)` to enforce the university/course match.
+- Normalizes invalid/NULL legacy years to 1 and semesters to 1, then sets defaults and NOT NULL.
+- Restricts unit years to 1–4 and semesters to 1–2.
+- Adds the requested index `(course_id, year_of_study, semester, position)` plus a university/module lookup index.
+- Is additive and does not recreate or modify migrations 003/004.
+
+**Do not apply this SQL until reviewed against the current live schema and existing foreign-key/delete behaviour.** In particular, the composite FK uses `ON DELETE CASCADE`, matching the existing unit-to-course FK behaviour; verify that this is acceptable for the live course relationship before execution.
+
+### Initial local bundle generated
+
+A first ZIP was generated in the working session at:
+
+`/mnt/data/SmartStudy_Modular_Hierarchy_Upgrade.zip`
+
+It contains an initial set of 16 files, including:
+- Migration 005.
+- `ModuleContext` and `ModuleSwitcher`.
+- Initial replacements for Browse Units, My Units, Student Home, All Episodes, Past Papers and Revision Materials.
+- An admin module builder, a locked module-aware UnitForm, and an Admin Catalog launcher component.
+- A README with manual integration notes and a TypeScript patch.
+
+**Important: this ZIP is a draft handoff, not a complete or verified replacement package.** A final correction pass was interrupted by a temporary data-analysis availability limit. The following are known remaining tasks:
+1. Rebuild the ZIP with the final correction to `AdminUnitsPage` so module values passed from the Admin Catalog launcher are restored from URL parameters and the delete action uses a supported button variant.
+2. Include the complete updated `src/lib/studentData.ts` replacement and ensure `EnrolledUnit` exposes `course_id`.
+3. Apply the `src/types/database.ts` type changes for `units.university_id` and the composite FK relationship.
+4. Integrate `ModuleProvider` into `StudentLayout` and the `AdminModuleLauncher` into `AdminCatalogPage` as described in the bundle README.
+5. Review TypeScript compatibility and run `npm run build` in a full local project checkout. No build or browser/E2E tests have been run for this draft.
+
+### Functional design
+
+- Student module selection should default to profile university/course/year/semester and persist across student routes in the browser session.
+- The student switcher cascades University → Course → Year → Semester. Changing a parent selection clears dependent selections.
+- Browse Units, My Units, dashboard summaries, All Episodes, Past Papers and Revision Materials must filter by the active module. Documents and episodes inherit their module from the owning unit.
+- Admin unit creation must require all four module dimensions and set `university_id`, `course_id`, `year_of_study`, and `semester` from the selected module, not user-editable form values.
+- Admin unit lists must remain scoped to the selected module. The Admin Catalog university/course CRUD should remain intact while providing a module-builder entry point.
+
+### Deployment and verification status
+
+- No Migration 005 SQL has been applied.
+- No production data, RLS policy, Storage setting, Edge Function or Netlify deployment has been changed for this task.
+- No application source has been pushed to Git.
+- Only this `SMARTSTUDY_CONTEXT.md` update is permitted in Git under the owner's standing instruction.
+- Do not describe the feature as complete or production-ready until the final bundle is corrected, integrated, built, and tested against cross-university/course/year/semester cases.
+
