@@ -19,11 +19,10 @@ update storage.buckets set file_size_limit = 52428800 where id in ('revision-doc
 update storage.buckets set file_size_limit = 5242880 where id = 'thumbnails';
 
 -- Username lookup must never be callable by browser/anonymous roles.
-revoke all on function public.resolve_login_email(text) from public, anon, authenticated;
-grant execute on function public.resolve_login_email(text) to service_role;
+revoke all on function public.resolve_login_email(text) from public, anon, authenticated, service_role;
 
 -- Registration/profile pages no longer need a public username-availability oracle.
-revoke all on function public.is_username_available(text) from public, anon, authenticated;
+revoke all on function public.is_username_available(text) from public, anon, authenticated, service_role;
 
 -- Persistent per-IP rate limiting for the unauthenticated username-login endpoint.
 create table if not exists public.username_login_rate_limits (
