@@ -54,10 +54,8 @@ Deno.serve(async (request) => {
     return json(400, { ok: false }, origin)
   }
 
-  const ip = request.headers.get("cf-connecting-ip") ??
-    request.headers.get("x-real-ip") ??
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-    "unknown"
+  // Use only the edge-provided client address; never trust a caller-supplied forwarding header.
+  const ip = request.headers.get("cf-connecting-ip") ?? "unknown"
   const rateKey = await sha256(`username-login:${ip}`)
 
   const { data: allowed, error: rateError } = await admin.rpc("consume_username_login_attempt", {
