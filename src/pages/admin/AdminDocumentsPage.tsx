@@ -4,7 +4,7 @@ import { useAsyncData } from '../../hooks/useAsyncData'
 import { useDebouncedValue } from '../../hooks/useDebouncedValue'
 import { ensure, friendlyMessage, unwrap } from '../../lib/db'
 import { formatBytes, timeAgo, unitLabel } from '../../lib/format'
-import { DOC_BUCKET_FOR, DOC_TAG_LABELS, DOC_TAGS, DOC_TYPE_LABELS, MAX_PDF_BYTES, slugify } from '../../lib/storage'
+import { DOC_BUCKET_FOR, DOC_TAG_LABELS, DOC_TAGS, DOC_TYPE_LABELS, MAX_PDF_BYTES, assertValidPdfFile, slugify } from '../../lib/storage'
 import { supabase } from '../../lib/supabase'
 import type { DocTag, DocType } from '../../types/database'
 import Modal from '../../components/Modal'
@@ -233,7 +233,7 @@ export default function AdminDocumentsPage() {
     <div>
       <PageHeader
         title="Documents"
-        description="Upload past papers and revision notes as PDFs up to 10 MB. Students only see published documents."
+        description="Upload past papers and revision notes as PDFs up to 50 MB. Students only see published documents."
         actions={
           <Button onClick={openNew} disabled={(data?.units.length ?? 0) === 0}>
             <Icon name="plus" className="size-4" />
@@ -366,7 +366,7 @@ export default function AdminDocumentsPage() {
                   id="pdf-file"
                   type="file"
                   accept="application/pdf,.pdf"
-                  onChange={(event) => chooseFile(event.target.files?.[0])}
+                  onChange={(event) => void chooseFile(event.target.files?.[0])}
                   className="block w-full rounded-xl border border-line bg-navy px-4 py-3 text-sm text-ink file:mr-4 file:rounded-lg file:border-0 file:bg-raised file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-ink"
                 />
                 {errors.file ? (
@@ -376,7 +376,7 @@ export default function AdminDocumentsPage() {
                     {draft.file.name}, {formatBytes(draft.file.size)}
                   </p>
                 ) : (
-                  <p className="mt-1.5 text-sm text-muted">PDF only, up to 10 MB.</p>
+                  <p className="mt-1.5 text-sm text-muted">PDF only, up to 50 MB.</p>
                 )}
               </div>
             )}
