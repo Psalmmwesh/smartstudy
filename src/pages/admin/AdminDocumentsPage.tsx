@@ -172,17 +172,21 @@ export default function AdminDocumentsPage() {
 
     const created = await actions.run(
       async () => {
-        const form = new FormData()
-        form.append('file', file, file.name)
-        form.append('bucket', bucket)
-        form.append('unit_id', draft.unitId)
-        form.append('path', path)
-        const { data: uploaded, error: uploadError } = await supabase.functions.invoke<{ path: string }>(
-          'admin-document-upload',
-          { body: form },
-        )
-        if (uploadError || uploaded?.path !== path) {
-          throw new Error('The secure upload service rejected the PDF. Check the file and try again.')
+        const upload = await supabase.storage.from(bucket).upload(path, file, {
+          contentType: 'application/pdf',
+          upsert: false,
+        })
+        if (upload.error) throw new Error('The upload failed. Check your connection and try again.')
+
+        const { data: verified, error: verifyError } = await supabase.functions.invoke<{
+          path: string
+          valid: boolean
+        }>('admin-document-upload', {
+          body: { bucket, path },
+        })
+        if (verifyError || verified?.path !== path || !verified.valid) {
+          await supabase.storage.from(bucket).remove([path])
+          throw new Error('The secure validation service rejected the PDF. Check the file and try again.')
         }
 
         const result = await supabase
