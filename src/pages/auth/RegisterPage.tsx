@@ -164,9 +164,8 @@ export default function RegisterPage() {
     })
     setSubmitting(false)
 
-    if (!result.ok) {
+ if (!result.ok) {
       if (result.kind === 'username_taken') {
-        setUsernameStatus('taken')
         setErrors({ username: result.message })
       } else if (result.kind === 'email_taken') {
         setErrors({ email: result.message })
@@ -177,6 +176,7 @@ export default function RegisterPage() {
       }
       return
     }
+
 
     // With email confirmation off there is already a session and GuestRoute redirects.
     if (result.needsVerification) {
