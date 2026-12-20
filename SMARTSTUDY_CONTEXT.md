@@ -242,3 +242,57 @@ After a task:
 ---
 
 **Owner's standing instruction:** Preserve what already works. Make incremental changes, explain them clearly, and get permission before committing application code, deploying, or changing production database state.
+
+
+## 11. Latest Claude update — repository snapshot (20 December 2026)
+
+**Latest inspected `main` tree SHA:** `cbbe2e74deca97c5a28024246f895421fd3b7596`.
+
+This section supersedes earlier feature-status statements in sections 5 and 10 where they conflict. It is based on a fresh inspection of the latest GitHub source. The owner separately confirmed in chat that Supabase Migration 003 has been applied.
+
+### Student features now implemented in source
+
+- **Past papers and revision materials:** `PastPapersPage.tsx` and `RevisionMaterialsPage.tsx` now render the shared `DocumentHub` in the appropriate document mode. The hub loads published documents, supports search and filtering by unit, tag, and year, enrolment/saved filters, document bookmarks, PDF preview, and downloads using short-lived signed Storage URLs.
+- **Bookmarks:** `BookmarksPage.tsx` lists episode and document bookmarks, filters by type, opens episodes/documents, and removes saved items. `useBookmarks.ts` supports episode/document toggle operations.
+- **Personal notes:** `NotesPage.tsx` supports creating, editing, searching/filtering, and deleting notes, with optional unit/episode association and video timestamp links. Dedicated `NoteEditor.tsx` and `NoteContent.tsx` components are present.
+- **Study progress:** `StudyProgressPage.tsx` combines learning progress, per-unit completion summaries, study checklist management, and recent history.
+- **Profile:** `ProfilePage.tsx` supports profile details, username availability checks, university/course/year/semester fields, and avatar upload/removal. Avatar upload uses a unique timestamped filename under `avatars/<user id>/`, rather than Storage upsert.
+- **Settings:** `SettingsPage.tsx` supports theme switching and password changes.
+
+### Admin features now implemented in source
+
+- Dedicated admin layout and routes under `/admin`.
+- **Overview:** `AdminHomePage.tsx` loads student/unit/episode/document counts, recent students, popular units through `admin_popular_units`, and recent admin logs.
+- **Catalogue:** `AdminCatalogPage.tsx` supports university/course creation, editing, and activation/publication controls.
+- **Units and episodes:** `AdminUnitsPage.tsx` and `AdminUnitPage.tsx` manage units and unit content. Unit thumbnails are supported; inspect the full detail page before assuming every episode-management requirement is complete.
+- **Documents:** `AdminDocumentsPage.tsx` supports PDF upload to the correct bucket, metadata/tags, editing, publication controls, preview, and deletion of the Storage object and database row.
+- **Students:** `AdminStudentsPage.tsx` supports searching/filtering students, viewing enrolment/progress details, and suspending/reactivating accounts.
+- `useAdminActions.ts` wraps admin changes and records audit entries through `admin_logs`.
+
+### Routes and architecture
+
+- `src/App.tsx` retains its existing student route structure and imports the student pages through `Phase4Pages.tsx`, which is now a barrel re-export (not a placeholder implementation).
+- Admin routes include catalogue, units, individual unit management, documents, and students.
+- Shared new components include `DocumentHub`, `PdfPreviewModal`, `NoteEditor`, `NoteContent`, and `StudyChecklist`.
+- `src/lib/storage.ts` centralizes document tags/types, private-bucket signed URLs, PDF download links, and public thumbnail URLs.
+- `src/types/database.ts` now includes document tags, nullable episode/document bookmark targets, and unit/episode thumbnail paths.
+- `package.json` retains the React 19, TypeScript, Vite, Tailwind CSS 4, React Router 8, and Supabase JS v2 stack. Build script remains `tsc --noEmit && vite build`.
+
+### Supabase Migration 003 — owner-confirmed applied
+
+The owner supplied Migration 003 and confirmed it was applied to the live Supabase project on 20 December 2026. It:
+1. Adds `bookmarks.document_id`, permits nullable `episode_id`, and enforces exactly one bookmark target with a check constraint; adds document uniqueness/indexing.
+2. Adds `revision_documents.tags text[]` with allowed values `SUPPLEMENTARY`, `SPECIAL`, and `MODEL_ANSWER`, plus a GIN index.
+3. Adds `units.thumbnail_path` and `episodes.thumbnail_path`.
+4. Adds authenticated owner-scoped insert/delete policies for files under `thumbnails/avatars/<auth.uid()>/`.
+5. Adds authenticated-executable, admin-filtered `admin_popular_units(p_limit)`.
+
+The migration does not add an avatar Storage UPDATE policy. Current profile upload code uses unique filenames (no upsert), and avatar replacement/removal deletes the prior file, so verify the actual Storage delete policy and behaviour rather than adding an UPDATE policy by assumption.
+
+### Remaining verification and cautions
+
+- The repository source was inspected, but **no local install, TypeScript check, production build, browser test, or end-to-end test was run as part of this context refresh**. Do not claim the new features are build-verified or production-tested.
+- The live database was not queried again during this source refresh. Migration 003 application is recorded from the owner's confirmation; inspect live schema/RLS before any future SQL change.
+- Inspect `AdminUnitPage.tsx` and admin thumbnail/storage helpers before claiming complete episode CRUD, episode thumbnail support, or reorder support.
+- Review admin audit behaviour: `useAdminActions` reports when the underlying change succeeded but audit logging failed; decide whether that partial-success state is acceptable for each operation.
+- Continue to preserve the owner's standing rule: do not push application changes, deploy, or mutate production database state without explicit authorization. Updating this context file is separately authorized by the owner's standing instruction.
