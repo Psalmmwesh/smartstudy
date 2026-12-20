@@ -68,10 +68,7 @@ export default function ProfilePage() {
   }, [profile, form])
 
   const candidate = form?.username.trim().toLowerCase() ?? ''
-  const unchanged = candidate === (profile?.username ?? '')
-
-
-
+  
   if (catalog.error) return <ErrorPanel message={catalog.error} onRetry={catalog.reload} />
   if (!profile || !form || (catalog.loading && !catalog.data)) {
     return (
