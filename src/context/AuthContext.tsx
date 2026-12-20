@@ -195,12 +195,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })
     if (error) return fail('network', 'Could not reach the secure login service. Try again in a moment.')
     if (!data?.ok) {
-      if (data?.code === 'email_not_confirmed') {
-        return fail(
-          'email_not_confirmed',
-          'Confirm your email address before logging in. To resend the link, enter your email address instead of your username.',
-        )
-      }
       if (data?.code === 'rate_limited') {
         return fail('rate_limited', 'Too many attempts. Wait a minute and try again.')
       }
