@@ -2,6 +2,7 @@ import { Route, Routes } from 'react-router'
 import StudentRoute from './components/routes/StudentRoute'
 import AdminRoute from './components/routes/AdminRoute'
 import GuestRoute from './components/routes/GuestRoute'
+import StudentLayout from './components/student/StudentLayout'
 import LandingPage from './pages/LandingPage'
 import LoginPage from './pages/auth/LoginPage'
 import RegisterPage from './pages/auth/RegisterPage'
@@ -10,6 +11,20 @@ import ResetPasswordPage from './pages/auth/ResetPasswordPage'
 import VerifiedPage from './pages/auth/VerifiedPage'
 import SuspendedPage from './pages/auth/SuspendedPage'
 import StudentHomePage from './pages/app/StudentHomePage'
+import BrowseUnitsPage from './pages/app/BrowseUnitsPage'
+import UnitDetailPage from './pages/app/UnitDetailPage'
+import UnitLearningPage from './pages/app/UnitLearningPage'
+import MyUnitsPage from './pages/app/MyUnitsPage'
+import AllEpisodesPage from './pages/app/AllEpisodesPage'
+import {
+  BookmarksPage,
+  NotesPage,
+  PastPapersPage,
+  ProfilePage,
+  RevisionMaterialsPage,
+  SettingsPage,
+  StudyProgressPage,
+} from './pages/app/Phase4Pages'
 import AdminHomePage from './pages/app/AdminHomePage'
 import NotFoundPage from './pages/NotFoundPage'
 
@@ -29,7 +44,26 @@ export default function App() {
       <Route path="/suspended" element={<SuspendedPage />} />
 
       <Route element={<StudentRoute />}>
-        <Route path="/app" element={<StudentHomePage />} />
+        <Route path="/app" element={<StudentLayout />}>
+          <Route index element={<StudentHomePage />} />
+          <Route path="units" element={<BrowseUnitsPage />} />
+          <Route path="units/:unitId" element={<UnitDetailPage />} />
+          <Route path="units/:unitId/learn" element={<UnitLearningPage />} />
+          <Route path="units/:unitId/learn/:episodeId" element={<UnitLearningPage />} />
+          <Route path="my-units" element={<MyUnitsPage />} />
+          <Route path="episodes" element={<AllEpisodesPage />} />
+
+          {/* Phase 4 stubs: every sidebar link resolves until these pages are built. */}
+          <Route path="past-papers" element={<PastPapersPage />} />
+          <Route path="revision" element={<RevisionMaterialsPage />} />
+          <Route path="bookmarks" element={<BookmarksPage />} />
+          <Route path="notes" element={<NotesPage />} />
+          <Route path="progress" element={<StudyProgressPage />} />
+          <Route path="profile" element={<ProfilePage />} />
+          <Route path="settings" element={<SettingsPage />} />
+
+          <Route path="*" element={<NotFoundPage />} />
+        </Route>
       </Route>
 
       <Route element={<AdminRoute />}>

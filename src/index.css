@@ -20,6 +20,21 @@
   background-image: linear-gradient(135deg, var(--color-electric), var(--color-violet));
 }
 
+/* Light theme: the same tokens, re-pointed. Dark navy / charcoal stay the default. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --color-navy: #f3f5fb;
+  --color-charcoal: #ffffff;
+  --color-raised: #e8edf8;
+  --color-line: #d3daed;
+  --color-ink: #0e1430;
+  --color-muted: #56617f;
+  --color-electric: #2563eb;
+  --color-violet: #7c3aed;
+  --color-danger: #c8213f;
+  --color-success: #12805a;
+}
+
 @layer base {
   html {
     color-scheme: dark;

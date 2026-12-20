@@ -4,8 +4,16 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="dark" />
+    <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#0A0F1E" />
+    <script>
+      try {
+        document.documentElement.dataset.theme =
+          localStorage.getItem('smartstudy-theme') === 'light' ? 'light' : 'dark'
+      } catch (error) {
+        document.documentElement.dataset.theme = 'dark'
+      }
+    </script>
     <meta
       name="description"
       content="SmartStudy: lecture episodes, revision notes and past papers for your university units, in one place."
