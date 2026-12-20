@@ -376,37 +376,69 @@ The migration does not add an avatar Storage UPDATE policy. Current profile uplo
 - Public thumbnail visibility is unchanged; do not store sensitive images in that bucket.
 - No production database, Storage setting, Edge Function deployment, or Netlify deployment was changed as part of preparing this branch.
 
-## 14. Modular catalogue hierarchy — requested upgrade (20 December 2026)
+## 14. Modular catalogue hierarchy — implementation handoff (20 December 2026)
 
-**Status: scoped and database-audited; implementation files and Migration 005 have not yet been delivered or applied.** The owner requested strict separation of the catalogue and student experience by:
+**Status: database audit completed; first implementation bundle generated for local review; not build-verified and not production-applied.** The owner requested strict separation by:
 
 **University → Course → Year of Study (1–4) → Semester (1–2).**
 
-The owner explicitly instructed that application-code changes must not be pushed to Git. The only permitted Git update for this task is this context file. Do not push app source, migration files, branches, or ZIP contents; do not merge, deploy, or apply SQL.
+The owner explicitly instructed that no application-code updates may be pushed to Git. Only this context file may be updated in Git. Do not push application source, migration files, branches, or ZIP contents; do not merge, deploy, or apply SQL.
 
-### Live schema findings (read-only check, 20 December 2026)
+### Live schema findings (read-only, 20 December 2026)
 
-- The live Supabase project is `wbyfeycflapbsaamtqga`.
-- `public.units.year_of_study` and `public.units.semester` currently allow NULL. Their current check constraints allow year 1–10 and semester 1–4.
-- The live catalogue query returned no NULL or out-of-range values in either `units` or `profiles`; the current data can therefore be migrated without needing to infer missing year/semester values.
-- `public.units` currently has `course_id`, but no direct `university_id` column. University is currently inferred through `units.course_id → courses.university_id`.
-- `profiles` already has `university_id`, `course_id`, `year_of_study`, and `semester`, all currently nullable.
-- The live database's migration-history listing returned no rows. Do not infer that migrations 003/004 are absent: the owner confirmed Migration 003 was applied, and the Phase 5 work includes Migration 004 as a prepared branch change. Inspect the actual schema before future migrations; do not recreate or rerun 003/004.
+- Live Supabase project: `wbyfeycflapbsaamtqga`.
+- `public.units.year_of_study` and `public.units.semester` are nullable.
+- Existing constraints allowed years 1–10 and semesters 1–4.
+- Read-only data check found no NULL or out-of-range values in `units` or `profiles`.
+- `public.units` has `course_id` but no direct `university_id`. University is currently derived through `units.course_id → courses.university_id`.
+- `public.profiles` already has university, course, year and semester fields.
+- Migration history listing returned no rows; do not infer 003/004 are unapplied. Owner confirmed Migration 003 was applied, and Migration 004 exists in the prepared Phase 5 source. Never recreate or rerun migrations 003/004.
 
-### Required implementation scope
+### Intended schema change in Migration 005
 
-1. Add an additive `supabase/migrations/005_modular_hierarchy.sql`; normalize legacy NULL unit years/semesters to safe defaults, set both columns NOT NULL with defaults, constrain years to 1–4 and semesters to 1–2, and add an index on `(course_id, year_of_study, semester, position)`. Do not recreate migrations 003 or 004.
-2. Student pages `BrowseUnitsPage`, `MyUnitsPage`, and `StudentHomePage` must default to the signed-in profile's exact university/course/year/semester and render only that module's units, progress, and episode totals. Provide cascading University → Course → Year → Semester controls for deliberate module switching, and show a clear module heading.
-3. `AllEpisodesPage`, `PastPapersPage`, and `RevisionMaterialsPage` must apply the same active module selection. Documents are related through their unit, so scope documents by the selected module's unit IDs; episodes likewise inherit module membership through their unit.
-4. Admin unit/content workflows (`AdminUnitsPage`, `AdminCatalogPage`, and `UnitForm`) must require a selected university/course/year/semester module before listing or creating units. Add Unit must prefill and lock the selected module values; edits must remain inside the selected module.
-5. Because `units` has no direct `university_id` today, decide whether to add a denormalized university key only if the migration also enforces consistency with the selected course (for example, a composite FK to `courses(id, university_id)`). Otherwise derive university from the course relationship and explicitly document that the unit form's university selection is validated against the selected course. Never permit mismatched university/course combinations.
-6. Update `src/types/database.ts`, README and this context document to match the final schema and UI implementation.
+The generated initial `supabase/migrations/005_modular_hierarchy.sql`:
+- Adds `units.university_id`, backfilled from the owning course.
+- Adds a unique key on `courses(id, university_id)` and a composite FK from `units(course_id, university_id)` to enforce the university/course match.
+- Normalizes invalid/NULL legacy years to 1 and semesters to 1, then sets defaults and NOT NULL.
+- Restricts unit years to 1–4 and semesters to 1–2.
+- Adds the requested index `(course_id, year_of_study, semester, position)` plus a university/module lookup index.
+- Is additive and does not recreate or modify migrations 003/004.
 
-### Implementation and verification cautions
+**Do not apply this SQL until reviewed against the current live schema and existing foreign-key/delete behaviour.** In particular, the composite FK uses `ON DELETE CASCADE`, matching the existing unit-to-course FK behaviour; verify that this is acceptable for the live course relationship before execution.
 
-- The current source branch inspected was `phase-5-security-hardening`; student and admin pages currently show unscoped/flat catalogue patterns. `DocumentHub` loads all published documents and currently filters by unit/tag/exam year only.
-- `AdminUnitsPage` currently filters by course only. `UnitForm` allows optional year and semester values, and its current options exceed the requested 1–4 / 1–2 ranges.
-- The admin catalogue page currently manages university/course records; keep that function intact while adding module-aware unit management/selection.
-- Do not claim module isolation is complete until every relevant query is scoped and tests cover cross-university, cross-course, cross-year, and cross-semester records.
-- No application code, Migration 005, live database, Storage configuration, or deployment was changed as part of the initial audit.
+### Initial local bundle generated
+
+A first ZIP was generated in the working session at:
+
+`/mnt/data/SmartStudy_Modular_Hierarchy_Upgrade.zip`
+
+It contains an initial set of 16 files, including:
+- Migration 005.
+- `ModuleContext` and `ModuleSwitcher`.
+- Initial replacements for Browse Units, My Units, Student Home, All Episodes, Past Papers and Revision Materials.
+- An admin module builder, a locked module-aware UnitForm, and an Admin Catalog launcher component.
+- A README with manual integration notes and a TypeScript patch.
+
+**Important: this ZIP is a draft handoff, not a complete or verified replacement package.** A final correction pass was interrupted by a temporary data-analysis availability limit. The following are known remaining tasks:
+1. Rebuild the ZIP with the final correction to `AdminUnitsPage` so module values passed from the Admin Catalog launcher are restored from URL parameters and the delete action uses a supported button variant.
+2. Include the complete updated `src/lib/studentData.ts` replacement and ensure `EnrolledUnit` exposes `course_id`.
+3. Apply the `src/types/database.ts` type changes for `units.university_id` and the composite FK relationship.
+4. Integrate `ModuleProvider` into `StudentLayout` and the `AdminModuleLauncher` into `AdminCatalogPage` as described in the bundle README.
+5. Review TypeScript compatibility and run `npm run build` in a full local project checkout. No build or browser/E2E tests have been run for this draft.
+
+### Functional design
+
+- Student module selection should default to profile university/course/year/semester and persist across student routes in the browser session.
+- The student switcher cascades University → Course → Year → Semester. Changing a parent selection clears dependent selections.
+- Browse Units, My Units, dashboard summaries, All Episodes, Past Papers and Revision Materials must filter by the active module. Documents and episodes inherit their module from the owning unit.
+- Admin unit creation must require all four module dimensions and set `university_id`, `course_id`, `year_of_study`, and `semester` from the selected module, not user-editable form values.
+- Admin unit lists must remain scoped to the selected module. The Admin Catalog university/course CRUD should remain intact while providing a module-builder entry point.
+
+### Deployment and verification status
+
+- No Migration 005 SQL has been applied.
+- No production data, RLS policy, Storage setting, Edge Function or Netlify deployment has been changed for this task.
+- No application source has been pushed to Git.
+- Only this `SMARTSTUDY_CONTEXT.md` update is permitted in Git under the owner's standing instruction.
+- Do not describe the feature as complete or production-ready until the final bundle is corrected, integrated, built, and tested against cross-university/course/year/semester cases.
 
