@@ -1,5 +1,11 @@
-import { useId } from 'react'
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react'
+import { useEffect, useId, useState } from 'react'
+import type {
+  ButtonHTMLAttributes,
+  InputHTMLAttributes,
+  ReactNode,
+  SelectHTMLAttributes,
+  TextareaHTMLAttributes,
+} from 'react'
 
 export function Spinner({ className = 'size-5' }: { className?: string }) {
   return (
@@ -255,5 +261,134 @@ export function Alert({
     >
       {children}
     </div>
+  )
+}
+
+export function TextAreaField({
+  label,
+  error,
+  hint,
+  id,
+  className = '',
+  ...rest
+}: FieldChrome & TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  const autoId = useId()
+  const fieldId = id ?? autoId
+  const describedBy = error ? `${fieldId}-error` : hint ? `${fieldId}-hint` : undefined
+
+  return (
+    <div className={className}>
+      <label htmlFor={fieldId} className="mb-1.5 block text-sm font-medium text-ink">
+        {label}
+      </label>
+      <textarea
+        id={fieldId}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy}
+        className={`${fieldControl} min-h-28 resize-y leading-relaxed ${error ? 'border-danger' : 'border-line'}`}
+        {...rest}
+      />
+      {error ? (
+        <p id={`${fieldId}-error`} className="mt-1.5 text-sm text-danger">
+          {error}
+        </p>
+      ) : hint ? (
+        <p id={`${fieldId}-hint`} className="mt-1.5 text-sm text-muted">
+          {hint}
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+/** An on/off switch with a visible label. */
+export function Toggle({
+  label,
+  checked,
+  onChange,
+  disabled = false,
+  description,
+}: {
+  label: string
+  checked: boolean
+  onChange: (next: boolean) => void
+  disabled?: boolean
+  description?: string
+}) {
+  const id = useId()
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <div className="min-w-0">
+        <label htmlFor={id} className="text-sm font-medium text-ink">
+          {label}
+        </label>
+        {description && <p className="text-sm text-muted">{description}</p>}
+      </div>
+      <button
+        id={id}
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        disabled={disabled}
+        onClick={() => onChange(!checked)}
+        className={`relative h-6 w-11 shrink-0 rounded-full border transition-colors disabled:opacity-60 ${
+          checked ? 'border-electric bg-electric' : 'border-line bg-navy'
+        }`}
+      >
+        <span
+          className={`absolute top-0.5 size-4.5 rounded-full bg-white shadow transition-[left] ${
+            checked ? 'left-[1.375rem]' : 'left-0.5'
+          }`}
+        />
+      </button>
+    </div>
+  )
+}
+
+/** A destructive action that needs a second click within a few seconds. */
+export function ConfirmButton({
+  children,
+  confirmLabel = 'Confirm delete',
+  onConfirm,
+  disabled,
+  loading,
+  className = '',
+}: {
+  children: ReactNode
+  confirmLabel?: string
+  onConfirm: () => void
+  disabled?: boolean
+  loading?: boolean
+  className?: string
+}) {
+  const [armed, setArmed] = useState(false)
+
+  useEffect(() => {
+    if (!armed) return
+    const timer = window.setTimeout(() => setArmed(false), 4000)
+    return () => window.clearTimeout(timer)
+  }, [armed])
+
+  return (
+    <button
+      type="button"
+      disabled={disabled || loading}
+      onClick={() => {
+        if (armed) {
+          setArmed(false)
+          onConfirm()
+        } else {
+          setArmed(true)
+        }
+      }}
+      className={`inline-flex items-center justify-center gap-2 rounded-lg border px-3 py-1.5 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+        armed
+          ? 'border-danger bg-danger text-white'
+          : 'border-danger/40 text-danger hover:bg-danger/10'
+      } ${className}`}
+    >
+      {loading && <Spinner className="size-4" />}
+      {armed ? confirmLabel : children}
+    </button>
   )
 }

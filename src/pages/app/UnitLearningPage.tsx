@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react'
-import { Link, Navigate, useParams } from 'react-router'
+import { Link, Navigate, useParams, useSearchParams } from 'react-router'
 import { useAuth } from '../../context/AuthContext'
 import { useAsyncData } from '../../hooks/useAsyncData'
 import { useUnitEnrolments } from '../../hooks/useUnitEnrolments'
@@ -51,6 +51,9 @@ async function loadLearning(unitId: string, userId: string) {
 
 export default function UnitLearningPage() {
   const { unitId = '', episodeId } = useParams()
+  const [searchParams] = useSearchParams()
+  const startParam = Number(searchParams.get('t'))
+  const startAt = Number.isFinite(startParam) && startParam > 0 ? Math.floor(startParam) : null
   const { user } = useAuth()
   const userId = user?.id ?? ''
 
@@ -193,6 +196,7 @@ export default function UnitLearningPage() {
           previousId={episodes[index - 1]?.id ?? null}
           nextId={episodes[index + 1]?.id ?? null}
           onSaved={handleSaved}
+          startAt={startAt}
         />
 
         <aside

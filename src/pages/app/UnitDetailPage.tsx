@@ -5,6 +5,7 @@ import { useUnitEnrolments } from '../../hooks/useUnitEnrolments'
 import { unwrap, unwrapMaybe } from '../../lib/db'
 import { formatMinutes, unitLabel } from '../../lib/format'
 import { PROGRESS_COLUMNS, progressMap, summarize } from '../../lib/progress'
+import { thumbnailUrl } from '../../lib/storage'
 import { supabase } from '../../lib/supabase'
 import EnrolButton from '../../components/student/EnrolButton'
 import EpisodeStatusBadge from '../../components/student/EpisodeStatusBadge'
@@ -15,7 +16,7 @@ async function loadUnit(unitId: string, userId: string) {
     supabase
       .from('units')
       .select(
-        'id, code, title, description, semester, year_of_study, courses(name, code, universities(name, short_name))',
+        'id, code, title, description, semester, year_of_study, thumbnail_path, courses(name, code, universities(name, short_name))',
       )
       .eq('id', unitId)
       .eq('is_published', true)
@@ -107,7 +108,11 @@ export default function UnitDetailPage() {
         <span className="text-muted">{unit.code}</span>
       </nav>
 
-      <header className="rounded-3xl border border-line bg-charcoal p-6 sm:p-8">
+      <header className="overflow-hidden rounded-3xl border border-line bg-charcoal">
+        {thumbnailUrl(unit.thumbnail_path) && (
+          <img src={thumbnailUrl(unit.thumbnail_path) ?? ''} alt="" className="aspect-[16/6] w-full object-cover" />
+        )}
+        <div className="p-6 sm:p-8">
         <div className="flex flex-wrap items-center gap-2">
           <span className="rounded-md bg-navy px-2.5 py-1 text-sm font-semibold text-electric">{unit.code}</span>
           {enrolled && <Badge tone="success">Enrolled</Badge>}
@@ -147,6 +152,7 @@ export default function UnitDetailPage() {
               />
             </>
           )}
+        </div>
         </div>
       </header>
 

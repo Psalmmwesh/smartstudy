@@ -180,9 +180,19 @@ export default function StudentLayout() {
                 className="flex items-center gap-2 rounded-xl py-1 pl-1 pr-1 hover:bg-raised sm:pr-3"
                 aria-label={`${displayName}, open profile`}
               >
-                <span className="grid size-9 place-items-center rounded-full bg-brand text-sm font-bold text-white">
-                  {initials(profile?.full_name, profile?.username ?? 'S')}
-                </span>
+                {profile?.avatar_url ? (
+                  <img
+                    src={profile.avatar_url}
+                    alt=""
+                    className="size-9 rounded-full object-cover"
+                    width={36}
+                    height={36}
+                  />
+                ) : (
+                  <span className="grid size-9 place-items-center rounded-full bg-brand text-sm font-bold text-white">
+                    {initials(profile?.full_name, profile?.username ?? 'S')}
+                  </span>
+                )}
                 <span className="hidden max-w-36 truncate text-sm font-medium sm:block">{displayName}</span>
               </Link>
             </div>

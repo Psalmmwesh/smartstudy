@@ -25,7 +25,13 @@ import {
   SettingsPage,
   StudyProgressPage,
 } from './pages/app/Phase4Pages'
+import AdminLayout from './components/admin/AdminLayout'
 import AdminHomePage from './pages/app/AdminHomePage'
+import AdminCatalogPage from './pages/admin/AdminCatalogPage'
+import AdminUnitsPage from './pages/admin/AdminUnitsPage'
+import AdminUnitPage from './pages/admin/AdminUnitPage'
+import AdminDocumentsPage from './pages/admin/AdminDocumentsPage'
+import AdminStudentsPage from './pages/admin/AdminStudentsPage'
 import NotFoundPage from './pages/NotFoundPage'
 
 export default function App() {
@@ -53,7 +59,7 @@ export default function App() {
           <Route path="my-units" element={<MyUnitsPage />} />
           <Route path="episodes" element={<AllEpisodesPage />} />
 
-          {/* Phase 4 stubs: every sidebar link resolves until these pages are built. */}
+          {/* Documents and personal study tools */}
           <Route path="past-papers" element={<PastPapersPage />} />
           <Route path="revision" element={<RevisionMaterialsPage />} />
           <Route path="bookmarks" element={<BookmarksPage />} />
@@ -67,7 +73,15 @@ export default function App() {
       </Route>
 
       <Route element={<AdminRoute />}>
-        <Route path="/admin" element={<AdminHomePage />} />
+        <Route path="/admin" element={<AdminLayout />}>
+          <Route index element={<AdminHomePage />} />
+          <Route path="catalog" element={<AdminCatalogPage />} />
+          <Route path="units" element={<AdminUnitsPage />} />
+          <Route path="units/:unitId" element={<AdminUnitPage />} />
+          <Route path="documents" element={<AdminDocumentsPage />} />
+          <Route path="students" element={<AdminStudentsPage />} />
+          <Route path="*" element={<NotFoundPage />} />
+        </Route>
       </Route>
 
       <Route path="*" element={<NotFoundPage />} />

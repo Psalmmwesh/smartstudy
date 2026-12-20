@@ -25,6 +25,7 @@ export type ProgressStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED'
 export type VideoSourceType = 'YOUTUBE' | 'EXTERNAL_URL'
 export type DocType = 'REVISION_NOTES' | 'PAST_PAPER'
 export type DocBucket = 'revision-docs' | 'past-papers'
+export type DocTag = 'SUPPLEMENTARY' | 'SPECIAL' | 'MODEL_ANSWER'
 
 export type UniversityRow = {
   id: string
@@ -63,6 +64,7 @@ export type UnitRow = {
   is_published: boolean
   created_at: string
   updated_at: string
+  thumbnail_path: string | null
 }
 
 export type EpisodeRow = {
@@ -75,6 +77,7 @@ export type EpisodeRow = {
   is_published: boolean
   created_at: string
   updated_at: string
+  thumbnail_path: string | null
 }
 
 export type VideoResourceRow = {
@@ -136,7 +139,8 @@ export type LearningProgressRow = {
 export type BookmarkRow = {
   id: string
   user_id: string
-  episode_id: string
+  episode_id: string | null
+  document_id: string | null
   note: string | null
   created_at: string
   updated_at: string
@@ -168,6 +172,7 @@ export type RevisionDocumentRow = {
   is_published: boolean
   created_at: string
   updated_at: string
+  tags: DocTag[]
 }
 
 export type AdminLogRow = {
@@ -239,7 +244,8 @@ export type Database = {
         | 'position'
         | 'is_published'
         | 'created_at'
-        | 'updated_at',
+        | 'updated_at'
+        | 'thumbnail_path',
         [
           {
             foreignKeyName: 'units_course_id_fkey'
@@ -252,7 +258,14 @@ export type Database = {
       >
       episodes: TableDef<
         EpisodeRow,
-        'id' | 'description' | 'position' | 'duration_seconds' | 'is_published' | 'created_at' | 'updated_at',
+        | 'id'
+        | 'description'
+        | 'position'
+        | 'duration_seconds'
+        | 'is_published'
+        | 'created_at'
+        | 'updated_at'
+        | 'thumbnail_path',
         [
           {
             foreignKeyName: 'episodes_unit_id_fkey'
@@ -386,7 +399,7 @@ export type Database = {
       >
       bookmarks: TableDef<
         BookmarkRow,
-        'id' | 'note' | 'created_at' | 'updated_at',
+        'id' | 'episode_id' | 'document_id' | 'note' | 'created_at' | 'updated_at',
         [
           {
             foreignKeyName: 'bookmarks_user_id_fkey'
@@ -400,6 +413,13 @@ export type Database = {
             columns: ['episode_id']
             isOneToOne: false
             referencedRelation: 'episodes'
+            referencedColumns: ['id']
+          },
+          {
+            foreignKeyName: 'bookmarks_document_id_fkey'
+            columns: ['document_id']
+            isOneToOne: false
+            referencedRelation: 'revision_documents'
             referencedColumns: ['id']
           },
         ]
@@ -442,7 +462,8 @@ export type Database = {
         | 'exam_year'
         | 'is_published'
         | 'created_at'
-        | 'updated_at',
+        | 'updated_at'
+        | 'tags',
         [
           {
             foreignKeyName: 'revision_documents_unit_id_fkey'
@@ -526,6 +547,10 @@ export type Database = {
       is_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
       resolve_login_email: { Args: { identifier: string }; Returns: string | null }
       is_username_available: { Args: { p_username: string }; Returns: boolean }
+      admin_popular_units: {
+        Args: { p_limit?: number }
+        Returns: { unit_id: string; code: string; title: string; enrolments: number }[]
+      }
     }
     Enums: { [_ in never]: never }
     CompositeTypes: { [_ in never]: never }

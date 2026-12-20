@@ -1,5 +1,6 @@
-import { useState } from 'react'
-import { Link } from 'react-router'
+import { useCallback, useRef, useState } from 'react'
+import { Link, useNavigate } from 'react-router'
+import { useBookmarks } from '../../hooks/useBookmarks'
 import { useProgressSync } from '../../hooks/useProgressSync'
 import { formatClock, formatMinutes } from '../../lib/format'
 import type { ProgressRow } from '../../lib/progress'
@@ -34,6 +35,8 @@ type Props = {
   previousId: string | null
   nextId: string | null
   onSaved: (row: ProgressRow) => void
+  /** Start playing at this many seconds (from a note link), instead of resuming. */
+  startAt?: number | null
 }
 
 const navLink =
@@ -42,16 +45,44 @@ const navDisabled =
   'inline-flex items-center gap-2 rounded-xl border border-line px-4 py-2.5 text-sm font-semibold text-muted opacity-50'
 
 /** One episode: player, save status, completion and previous / next navigation. Mount with key={episode.id}. */
-export default function EpisodePanel({ userId, unitId, episode, progress, previousId, nextId, onSaved }: Props) {
+export default function EpisodePanel({ userId, unitId, episode, progress, previousId, nextId, onSaved, startAt = null }: Props) {
   const [partIndex, setPartIndex] = useState(0)
   const sync = useProgressSync({ userId, episodeId: episode.id, initial: progress ?? null, onSaved })
+
+  const bookmarks = useBookmarks()
+  const target = { kind: 'episode', id: episode.id } as const
+  const bookmarked = bookmarks.has(target)
+
+  // The latest playback position, so "Take a note" can link to the moment being watched.
+  const lastPosition = useRef(startAt ?? 0)
+  const onTick = useCallback(
+    (position: number, duration: number) => {
+      lastPosition.current = position
+      sync.onTick(position, duration)
+    },
+    [sync.onTick],
+  )
+  const onPause = useCallback(
+    (position: number, duration: number) => {
+      lastPosition.current = position
+      sync.onPause(position, duration)
+    },
+    [sync.onPause],
+  )
+  const navigate = useNavigate()
+  function takeNote() {
+    const time = Math.floor(lastPosition.current)
+    navigate(`/app/notes?new=1&unit=${unitId}&episode=${episode.id}${time > 0 ? `&t=${time}` : ''}`)
+  }
 
   const video = episode.video_resources[partIndex]
   const completed = progress?.status === 'COMPLETED'
   const resumeAt =
-    partIndex === 0 && progress?.status === 'IN_PROGRESS' && progress.last_position_seconds > 10
-      ? progress.last_position_seconds
-      : 0
+    partIndex === 0 && startAt !== null && startAt > 0
+      ? startAt
+      : partIndex === 0 && progress?.status === 'IN_PROGRESS' && progress.last_position_seconds > 10
+        ? progress.last_position_seconds
+        : 0
 
   const statusText =
     sync.saveState === 'saving'
@@ -95,8 +126,8 @@ export default function EpisodePanel({ userId, unitId, episode, progress, previo
           startAt={resumeAt}
           fallbackDuration={episode.duration_seconds}
           onPlay={sync.onPlay}
-          onTick={sync.onTick}
-          onPause={sync.onPause}
+          onTick={onTick}
+          onPause={onPause}
           onEnded={sync.onEnded}
         />
       ) : (
@@ -124,12 +155,32 @@ export default function EpisodePanel({ userId, unitId, episode, progress, previo
           </div>
         </div>
 
-        {!completed && (
-          <Button variant="secondary" onClick={() => void sync.markComplete()}>
-            Mark as complete
-          </Button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            aria-pressed={bookmarked}
+            disabled={bookmarks.loading || bookmarks.isPending(target)}
+            onClick={() => void bookmarks.toggle(target)}
+            className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold transition-colors disabled:opacity-60 ${
+              bookmarked ? 'border-electric bg-electric/15 text-electric' : 'border-line text-ink hover:bg-raised'
+            }`}
+          >
+            <Icon name="bookmark" className="size-4" />
+            {bookmarked ? 'Bookmarked' : 'Bookmark'}
+          </button>
+          <button type="button" onClick={takeNote} className={navLink}>
+            <Icon name="notes" className="size-4" />
+            Take a note
+          </button>
+          {!completed && (
+            <Button variant="secondary" onClick={() => void sync.markComplete()}>
+              Mark as complete
+            </Button>
+          )}
+        </div>
       </div>
+
+      {bookmarks.error && <p role="alert" className="mt-2 text-sm text-danger">{bookmarks.error}</p>}
 
       {episode.description && (
         <p className="mt-4 max-w-3xl whitespace-pre-line leading-relaxed text-muted">{episode.description}</p>

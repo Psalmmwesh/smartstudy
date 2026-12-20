@@ -52,3 +52,26 @@ export function initials(name: string | null | undefined, fallback: string): str
   const letters = parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : source.slice(0, 2)
   return letters.toUpperCase()
 }
+
+/** 1536 -> "1.5 KB", 4_500_000 -> "4.3 MB" */
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+/** "1:23" -> 83, "1:02:05" -> 3725, "83" -> 83. Returns null when the text is not a time. */
+export function parseClock(text: string): number | null {
+  const parts = text.trim().split(':')
+  if (parts.length === 0 || parts.length > 3) return null
+  if (!parts.every((part) => /^\d{1,2}$/.test(part) || (parts.length === 1 && /^\d+$/.test(part)))) return null
+  const numbers = parts.map(Number)
+  if (parts.length > 1 && numbers.slice(1).some((value) => value > 59)) return null
+  return numbers.reduce((total, value) => total * 60 + value, 0)
+}
+
+/** "2026-03-09" -> "9 Mar 2026" */
+export function formatDate(iso: string): string {
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? new Date(`${iso}T00:00:00`) : new Date(iso)
+  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+}

@@ -15,6 +15,7 @@ type LibraryUnit = {
   semester: number | null
   year_of_study: number | null
   course_id: string
+  thumbnail_path: string | null
   courses: {
     id: string
     name: string
@@ -28,7 +29,7 @@ async function loadLibrary(): Promise<LibraryUnit[]> {
     await supabase
       .from('units')
       .select(
-        'id, code, title, semester, year_of_study, course_id, courses!inner(id, name, code, universities(name, short_name))',
+        'id, code, title, semester, year_of_study, course_id, thumbnail_path, courses!inner(id, name, code, universities(name, short_name))',
       )
       .eq('is_published', true)
       .order('code'),
@@ -207,6 +208,7 @@ export default function BrowseUnitsPage() {
                         semester: unit.semester,
                         year_of_study: unit.year_of_study,
                         courseName: unit.courses.name,
+                        thumbnailPath: unit.thumbnail_path,
                         universityName: unit.courses.universities?.short_name ?? unit.courses.universities?.name,
                       }}
                       footer={

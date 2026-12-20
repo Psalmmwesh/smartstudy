@@ -38,6 +38,14 @@ export type SignUpInput = {
   semester: number
 }
 
+/** The columns a student may change on their own profile. */
+export type ProfilePatch = Partial<
+  Pick<
+    Profile,
+    'full_name' | 'username' | 'university_id' | 'course_id' | 'year_of_study' | 'semester' | 'avatar_url'
+  >
+>
+
 type AuthContextValue = {
   session: Session | null
   user: User | null
@@ -52,6 +60,10 @@ type AuthContextValue = {
   resendVerification: (email: string) => Promise<Success | Failure>
   requestPasswordReset: (email: string) => Promise<Success | Failure>
   updatePassword: (newPassword: string) => Promise<Success | Failure>
+  /** Confirms the current password first, then sets the new one. */
+  changePassword: (currentPassword: string, newPassword: string) => Promise<Success | Failure>
+  /** Saves changes to the signed-in student's own profile row. */
+  updateProfile: (patch: ProfilePatch) => Promise<Success | Failure>
   refreshProfile: () => Promise<void>
 }
 
@@ -237,6 +249,50 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return error ? classify(error) : { ok: true }
   }, [])
 
+  const changePassword = useCallback<AuthContextValue['changePassword']>(
+    async (currentPassword, newPassword) => {
+      const email = session?.user.email
+      if (!email) return fail('session_missing', 'Your session has expired. Log in again.')
+
+      const { error: verifyError } = await supabase.auth.signInWithPassword({
+        email,
+        password: currentPassword,
+      })
+      if (verifyError) {
+        const result = classify(verifyError)
+        return result.kind === 'invalid_credentials'
+          ? fail('invalid_credentials', 'Your current password is not correct.')
+          : result
+      }
+
+      const { error } = await supabase.auth.updateUser({ password: newPassword })
+      return error ? classify(error) : { ok: true }
+    },
+    [session],
+  )
+
+  const updateProfile = useCallback<AuthContextValue['updateProfile']>(
+    async (patch) => {
+      if (!userId) return fail('session_missing', 'Your session has expired. Log in again.')
+
+      const { data, error } = await supabase
+        .from('profiles')
+        .update(patch)
+        .eq('id', userId)
+        .select('*')
+        .maybeSingle()
+
+      if (error) {
+        if (error.code === '23505') return fail('username_taken', 'That username is already taken.')
+        return classify(error)
+      }
+      if (!data) return fail('unknown', 'Your profile could not be saved. Try again.')
+      setProfile(data)
+      return { ok: true }
+    },
+    [userId],
+  )
+
   const value = useMemo<AuthContextValue>(() => {
     const loading = initializing || (userId !== null && profileSettledFor !== userId)
     return {
@@ -252,6 +308,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       resendVerification,
       requestPasswordReset,
       updatePassword,
+      changePassword,
+      updateProfile,
       refreshProfile,
     }
   }, [
@@ -266,6 +324,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     resendVerification,
     requestPasswordReset,
     updatePassword,
+    changePassword,
+    updateProfile,
     refreshProfile,
   ])
 
