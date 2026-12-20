@@ -242,3 +242,173 @@ After a task:
 ---
 
 **Owner's standing instruction:** Preserve what already works. Make incremental changes, explain them clearly, and get permission before committing application code, deploying, or changing production database state.
+
+
+## 11. Latest Claude update — repository snapshot (20 December 2026)
+
+**Latest inspected `main` tree SHA:** `cbbe2e74deca97c5a28024246f895421fd3b7596`.
+
+This section supersedes earlier feature-status statements in sections 5 and 10 where they conflict. It is based on a fresh inspection of the latest GitHub source. The owner separately confirmed in chat that Supabase Migration 003 has been applied.
+
+### Student features now implemented in source
+
+- **Past papers and revision materials:** `PastPapersPage.tsx` and `RevisionMaterialsPage.tsx` now render the shared `DocumentHub` in the appropriate document mode. The hub loads published documents, supports search and filtering by unit, tag, and year, enrolment/saved filters, document bookmarks, PDF preview, and downloads using short-lived signed Storage URLs.
+- **Bookmarks:** `BookmarksPage.tsx` lists episode and document bookmarks, filters by type, opens episodes/documents, and removes saved items. `useBookmarks.ts` supports episode/document toggle operations.
+- **Personal notes:** `NotesPage.tsx` supports creating, editing, searching/filtering, and deleting notes, with optional unit/episode association and video timestamp links. Dedicated `NoteEditor.tsx` and `NoteContent.tsx` components are present.
+- **Study progress:** `StudyProgressPage.tsx` combines learning progress, per-unit completion summaries, study checklist management, and recent history.
+- **Profile:** `ProfilePage.tsx` supports profile details, username availability checks, university/course/year/semester fields, and avatar upload/removal. Avatar upload uses a unique timestamped filename under `avatars/<user id>/`, rather than Storage upsert.
+- **Settings:** `SettingsPage.tsx` supports theme switching and password changes.
+
+### Admin features now implemented in source
+
+- Dedicated admin layout and routes under `/admin`.
+- **Overview:** `AdminHomePage.tsx` loads student/unit/episode/document counts, recent students, popular units through `admin_popular_units`, and recent admin logs.
+- **Catalogue:** `AdminCatalogPage.tsx` supports university/course creation, editing, and activation/publication controls.
+- **Units and episodes:** `AdminUnitsPage.tsx` and `AdminUnitPage.tsx` manage units and unit content. Unit thumbnails are supported; inspect the full detail page before assuming every episode-management requirement is complete.
+- **Documents:** `AdminDocumentsPage.tsx` supports PDF upload to the correct bucket, metadata/tags, editing, publication controls, preview, and deletion of the Storage object and database row.
+- **Students:** `AdminStudentsPage.tsx` supports searching/filtering students, viewing enrolment/progress details, and suspending/reactivating accounts.
+- `useAdminActions.ts` wraps admin changes and records audit entries through `admin_logs`.
+
+### Routes and architecture
+
+- `src/App.tsx` retains its existing student route structure and imports the student pages through `Phase4Pages.tsx`, which is now a barrel re-export (not a placeholder implementation).
+- Admin routes include catalogue, units, individual unit management, documents, and students.
+- Shared new components include `DocumentHub`, `PdfPreviewModal`, `NoteEditor`, `NoteContent`, and `StudyChecklist`.
+- `src/lib/storage.ts` centralizes document tags/types, private-bucket signed URLs, PDF download links, and public thumbnail URLs.
+- `src/types/database.ts` now includes document tags, nullable episode/document bookmark targets, and unit/episode thumbnail paths.
+- `package.json` retains the React 19, TypeScript, Vite, Tailwind CSS 4, React Router 8, and Supabase JS v2 stack. Build script remains `tsc --noEmit && vite build`.
+
+### Supabase Migration 003 — owner-confirmed applied
+
+The owner supplied Migration 003 and confirmed it was applied to the live Supabase project on 20 December 2026. It:
+1. Adds `bookmarks.document_id`, permits nullable `episode_id`, and enforces exactly one bookmark target with a check constraint; adds document uniqueness/indexing.
+2. Adds `revision_documents.tags text[]` with allowed values `SUPPLEMENTARY`, `SPECIAL`, and `MODEL_ANSWER`, plus a GIN index.
+3. Adds `units.thumbnail_path` and `episodes.thumbnail_path`.
+4. Adds authenticated owner-scoped insert/delete policies for files under `thumbnails/avatars/<auth.uid()>/`.
+5. Adds authenticated-executable, admin-filtered `admin_popular_units(p_limit)`.
+
+The migration does not add an avatar Storage UPDATE policy. Current profile upload code uses unique filenames (no upsert), and avatar replacement/removal deletes the prior file, so verify the actual Storage delete policy and behaviour rather than adding an UPDATE policy by assumption.
+
+### Remaining verification and cautions
+
+- The repository source was inspected, but **no local install, TypeScript check, production build, browser test, or end-to-end test was run as part of this context refresh**. Do not claim the new features are build-verified or production-tested.
+- The live database was not queried again during this source refresh. Migration 003 application is recorded from the owner's confirmation; inspect live schema/RLS before any future SQL change.
+- Inspect `AdminUnitPage.tsx` and admin thumbnail/storage helpers before claiming complete episode CRUD, episode thumbnail support, or reorder support.
+- Review admin audit behaviour: `useAdminActions` reports when the underlying change succeeded but audit logging failed; decide whether that partial-success state is acceptable for each operation.
+- Continue to preserve the owner's standing rule: do not push application changes, deploy, or mutate production database state without explicit authorization. Updating this context file is separately authorized by the owner's standing instruction.
+
+
+## 12. Planned AI integration — Question Bank / AI Examiner (future feature)
+
+**Status: PLANNED — not implemented.** The owner explicitly wants AI integrated into the questions part of SmartStudy. Treat this as a planned product feature and preserve it in future development sessions; do not mistake it for an existing capability.
+
+### Intended workflow
+
+1. **Admin paper upload:** Admin uploads past-paper PDFs through the existing Past Papers document workflow. The system uses those papers as source material.
+2. **AI question extraction and analysis:** A secure server-side AI workflow reads/extracts questions and identifies question structure, sub-questions, marks, topics, syllabus coverage, and difficulty. Extracted content should be reviewed/approved by an admin before becoming an official question-bank item where extraction is uncertain.
+3. **Question bank and practice exam generation:** Store structured questions and their marks/topics. Generate original practice questions/exams based on the uploaded papers and extracted topic patterns, without simply reproducing protected papers wholesale. Keep source-paper references for provenance.
+4. **Student exam experience:** Students can start a full timed exam, answer questions, navigate between questions, and submit. The server must enforce the exam deadline and submission state; do not rely on a client-side timer as the authority.
+5. **AI marking:** Use the selected grading approach: lecturer-style marking with clear feedback and partial credit, based on a stored marking rubric/model answer for each question. Marking should explain awarded marks and deductions.
+6. **Results and learning feedback:** After submission, show marks/grade, question-by-question explanations, corrections, model answers, and recommended topics or lessons to revise. Do not reveal model answers or rubrics before submission.
+7. **Review path:** Flag ambiguous answers, low-confidence extraction, and uncertain marking for lecturer/admin human review rather than presenting unreliable marks as definitive.
+
+### Decisions already expressed by the owner
+
+- Source papers: **Option A — admins upload PDFs**.
+- Exam mode: **Option A — full timed exam**.
+- Grading: **Option C — full lecturer-style grading**, including partial credit and explanations.
+- Retake policy is still undecided (same paper versus a fresh variant).
+- AI provider/model and secure server-side runtime have not yet been selected.
+
+### Security, integrity, and architecture requirements
+
+- AI provider API keys and privileged credentials must remain server-side; never place them in the React client or expose them through Vite `VITE_*` variables.
+- Inspect available deployment/server-function options before choosing the backend integration. The current inspected repository did not contain a `netlify/functions/` or `supabase/functions/` directory at the time of inspection.
+- Persist generated questions, exam attempts, answers, rubrics, deadlines, and grading results in a schema designed for ownership and auditability.
+- Enforce student ownership, admin permissions, attempt status, deadlines, and answer visibility with server authorization and strict RLS. Frontend route guards alone are not security.
+- Store question/rubric snapshots for each attempt so later edits to the question bank do not silently change an active or completed exam.
+- Do not expose correct answers, rubrics, hidden prompts, or marking criteria to students before submission.
+- Treat uploaded PDFs and extracted text as untrusted input; defend the AI workflow against prompt injection, malformed files, and content that attempts to override system instructions.
+- Validate uploads and impose file-size/type limits. Keep audit records for paper processing, question approval, exam generation, marking overrides, and human review.
+- Make AI marking transparent about confidence and route uncertain cases to human review.
+- Do not apply database migrations, create AI-provider accounts, incur API costs, or deploy backend functions without the owner's explicit approval.
+
+### Suggested implementation phases
+
+1. Agree on the question-bank schema, attempt lifecycle, retake rules, and human-review workflow.
+2. Choose and configure a server-side AI provider/runtime; add secrets securely.
+3. Build PDF extraction and admin review/approval.
+4. Build structured question bank and original practice-exam generation.
+5. Build the timed student exam interface and server-enforced submission.
+6. Build rubric-based AI marking, partial-credit feedback, and human review.
+7. Build results, model-answer release, revision recommendations, and admin analytics.
+8. Test authorization, RLS, deadline enforcement, prompt-injection handling, marking quality, and cost controls before production release.
+
+
+## 13. Phase 5 — security hardening and upload capacity (20 December 2026)
+
+**Owner decision:** retain username login. Owner approved implementation of the security fixes and repository changes. This is a staged change set on branch `phase-5-security-hardening`; it has not been merged into `main`, deployed to Netlify, or applied to the live Supabase project.
+
+### Changes prepared in this branch
+
+- Username login now calls a server-side `username-login` Supabase Edge Function. Email login remains direct through Supabase Auth.
+- Registration and profile editing no longer call the public `is_username_available` RPC. The database unique constraint and signup/profile write path remain the final uniqueness authority.
+- The Edge Function resolves usernames using the service-role key only on the server, performs password verification through Supabase Auth, returns generic invalid-credential responses, and never returns an email address. Email-not-confirmed responses are generic and instruct the user to use email login to resend confirmation.
+- Migration 004 revokes browser execution of `resolve_login_email(text)` and `is_username_available(text)`; only `service_role` can execute the resolver. It adds a private rate-limit table and a service-role-only RPC allowing 10 attempts per IP per five-minute window.
+- Edge Function CORS is restricted to explicitly configured origins. It uses the Supabase-provided service-role secret server-side and has `verify_jwt = false` because it is an unauthenticated login endpoint with its own Origin/rate-limit checks.
+- PDF validation checks the actual `%PDF-` header and a 50 MB frontend limit. Thumbnail input checks JPEG/PNG/WebP signatures and a 5 MB source limit before image decode/re-encoding. These browser checks do not replace server-side malware/content scanning.
+- Shared signed PDF preview URL helper caps requested expiry to 10 minutes. Download URLs remain one minute.
+- Migration 004 raises `revision-docs` and `past-papers` to 50 MB and `thumbnails` to 5 MB without changing bucket visibility or MIME allowlists.
+- README now documents actual features, setup, Storage limits, migration/function deployment, environment variables and security notes.
+
+### Rollout steps still required
+
+1. Review and apply `supabase/migrations/004_increase_upload_limits.sql` in Supabase SQL Editor. Migration 003 is already applied and must not be rerun.
+2. Deploy `supabase/functions/username-login` with Supabase CLI and configure `SMARTSTUDY_ALLOWED_ORIGINS` for the production origin and any required preview origin.
+3. Verify Storage limits and function grants in Supabase.
+4. Test username and email login, invalid credentials, unconfirmed email, throttling, disallowed origins, registration duplicate usernames, profile username changes, student/admin authorization, and PDF/image upload boundaries.
+5. Enable Supabase leaked-password protection in the Auth dashboard and test password flows.
+6. Build and deploy the frontend branch after verification.
+
+### Verification status and caveats
+
+- Live SQL inspection confirmed the original `resolve_login_email(text)` and `is_username_available(text)` functions were SECURITY DEFINER and executable by `anon` and `authenticated`; the resolver returned the profile email for a username.
+- No production database mutation, Storage-setting change, Edge Function deployment, or Netlify deployment has been performed as part of this branch preparation.
+- The production project currently has no Edge Functions according to the previous audit.
+- The current environment could not clone the GitHub repository through the container network, so local npm install/build and browser/E2E testing have not been completed. Do not describe this branch as build-verified or penetration-tested.
+- The migration and Edge Function must be reviewed and applied/deployed before username login on the updated frontend can work in production. Until then, keep the current production frontend unchanged.
+- Browser-side PDF/image checks can be bypassed by a malicious client; the Storage object-size limits and RLS remain the enforcement boundary. For strict content verification, add a server-side scanner/processor before publishing untrusted documents.
+- The persistent login limiter is per IP. Supabase Auth built-in rate limits should remain enabled as a second layer; consider edge/WAF-level controls for distributed abuse and CAPTCHA if attack patterns warrant it.
+
+
+
+## 13. Phase 5 — approved security hardening (20 December 2026)
+
+**Owner decision:** retain username login. The owner approved the Phase 5 security fixes and upload-size changes. Work is prepared on the GitHub branch `phase-5-security-hardening`; it has not been merged into `main`, deployed to Netlify, or applied to the live Supabase project.
+
+### Changes prepared on the branch
+
+- Username login now uses the server-side `username-login` Edge Function. Email login continues to use Supabase Auth directly. The function resolves usernames with a server-only Supabase service credential and returns only a successful Auth session; failures are generic. It applies a database-backed limit of 10 attempts per observed edge IP per five-minute window.
+- The old `resolve_login_email(text)` and `is_username_available(text)` RPCs are revoked from browser roles in Migration 004. The frontend no longer calls the public username availability RPC; uniqueness is checked by the database when a profile is created/updated.
+- `admin-document-upload` verifies the stored PDF object server-side after direct private Storage upload, including the `%PDF-` header and 50 MB limit. Invalid files are removed before the document row is created.
+- `image-upload` validates thumbnail/avatar signatures and the 5 MB limit server-side, checks the authenticated user's role/suspension status, and restricts student uploads to their own avatar folder.
+- Browser-side checks also validate PDF and image signatures and enforce the new size limits.
+- PDF signed preview URLs are capped at 10 minutes. Downloads continue to use 60-second links.
+- Migration 004 increases the two private PDF buckets to 50 MB and thumbnails to 5 MB, revokes legacy lookup RPCs, and creates the private username-login rate-limit table/function.
+- README now documents the actual SmartStudy stack, features, environment variables, Migration 004, Edge Function deployment and security boundaries.
+
+### Deployment order and remaining work
+
+1. Review and apply `supabase/migrations/004_increase_upload_limits.sql` in the Supabase SQL Editor. Do not rerun Migration 003.
+2. Deploy `username-login` with JWT verification disabled (it performs its own Origin and rate-limit checks), plus `admin-document-upload` and `image-upload` with normal JWT verification enabled.
+3. Set `SMARTSTUDY_ALLOWED_ORIGINS` to the exact production site origin (and any explicitly approved preview/dev origins).
+4. Configure Supabase Storage's global upload limit to at least 50 MB (subject to the project's plan limit) and verify all three bucket limits.
+5. Enable leaked-password protection in Supabase Auth settings and test signup, password reset, and password change.
+6. Run production build, browser flows, and anonymous/student/admin API tests after deploying the branch. These tests have not yet been run from this environment.
+
+### Explicit limitations
+
+- Client route guards are not treated as security controls; RLS and server-side authorization remain authoritative.
+- PDF/image signature checks are not full malware scanning or structural validation. The PDF validation function runs after direct upload into a private bucket and before creating the published document row.
+- Public thumbnail visibility is unchanged; do not store sensitive images in that bucket.
+- No production database, Storage setting, Edge Function deployment, or Netlify deployment was changed as part of preparing this branch.

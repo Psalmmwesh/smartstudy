@@ -23,7 +23,6 @@ type Form = {
 }
 
 type FieldErrors = Partial<Record<keyof Form, string>>
-type UsernameStatus = 'idle' | 'checking' | 'available' | 'taken' | 'error'
 
 /** The storage path of an avatar from its public URL, or null when the URL is not one of ours. */
 function avatarPath(url: string | null): string | null {
@@ -50,7 +49,6 @@ export default function ProfilePage() {
   const [errors, setErrors] = useState<FieldErrors>({})
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState<{ tone: 'success' | 'error'; text: string } | null>(null)
-  const [usernameStatus, setUsernameStatus] = useState<UsernameStatus>('idle')
 
   const [avatarBusy, setAvatarBusy] = useState(false)
   const [avatarMessage, setAvatarMessage] = useState<{ tone: 'success' | 'error'; text: string } | null>(null)
@@ -70,27 +68,7 @@ export default function ProfilePage() {
   }, [profile, form])
 
   const candidate = form?.username.trim().toLowerCase() ?? ''
-  const unchanged = candidate === (profile?.username ?? '')
-
-  useEffect(() => {
-    if (!form || unchanged || !USERNAME_PATTERN.test(candidate)) {
-      setUsernameStatus('idle')
-      return
-    }
-    let active = true
-    setUsernameStatus('checking')
-    const timer = window.setTimeout(() => {
-      void supabase.rpc('is_username_available', { p_username: candidate }).then(({ data, error }) => {
-        if (!active) return
-        setUsernameStatus(error ? 'error' : data ? 'available' : 'taken')
-      })
-    }, 450)
-    return () => {
-      active = false
-      window.clearTimeout(timer)
-    }
-  }, [candidate, unchanged, form === null])
-
+  
   if (catalog.error) return <ErrorPanel message={catalog.error} onRetry={catalog.reload} />
   if (!profile || !form || (catalog.loading && !catalog.data)) {
     return (
@@ -118,8 +96,6 @@ export default function ProfilePage() {
     if (form.fullName.trim().length < 2) next.fullName = 'Enter your full name.'
     if (!USERNAME_PATTERN.test(candidate)) {
       next.username = 'Use 3 to 20 characters: lowercase letters, numbers and underscores.'
-    } else if (usernameStatus === 'taken') {
-      next.username = 'That username is already taken.'
     }
     if (!form.universityId) next.universityId = 'Choose your university.'
     if (!form.courseId) next.courseId = 'Choose your course.'
@@ -163,10 +139,17 @@ export default function ProfilePage() {
     try {
       const image = await prepareImage(file, { maxEdge: 512 })
       const path = `avatars/${userId}/avatar-${Date.now()}.${image.extension}`
-      const upload = await supabase.storage
-        .from(THUMBNAIL_BUCKET)
-        .upload(path, image.blob, { contentType: image.blob.type, cacheControl: '31536000' })
-      if (upload.error) throw new Error('Could not upload your photo. Try again in a moment.')
+      const form = new FormData()
+      form.append('file', image.blob, `avatar.${image.extension}`)
+      form.append('bucket', THUMBNAIL_BUCKET)
+      form.append('path', path)
+      const { data: uploaded, error: uploadError } = await supabase.functions.invoke<{ path: string }>(
+        'image-upload',
+        { body: form },
+      )
+      if (uploadError || uploaded?.path !== path) {
+        throw new Error('The secure image upload service rejected your photo. Try again in a moment.')
+      }
 
       const publicUrl = supabase.storage.from(THUMBNAIL_BUCKET).getPublicUrl(path).data.publicUrl
       const previous = profile.avatar_url
@@ -199,14 +182,7 @@ export default function ProfilePage() {
     setAvatarBusy(false)
   }
 
-  const usernameHint =
-    usernameStatus === 'checking'
-      ? 'Checking availability'
-      : usernameStatus === 'available'
-        ? 'This username is available.'
-        : usernameStatus === 'error'
-          ? 'Could not check availability. We will check again when you save.'
-          : 'Lowercase letters, numbers and underscores, 3 to 20 characters.'
+  const usernameHint = 'Lowercase letters, numbers and underscores, 3 to 20 characters. Username changes are checked securely when you save.'
 
   return (
     <div className="max-w-3xl">

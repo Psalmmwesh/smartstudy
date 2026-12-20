@@ -4,7 +4,7 @@ import { useAsyncData } from '../../hooks/useAsyncData'
 import { useDebouncedValue } from '../../hooks/useDebouncedValue'
 import { ensure, friendlyMessage, unwrap } from '../../lib/db'
 import { formatBytes, timeAgo, unitLabel } from '../../lib/format'
-import { DOC_BUCKET_FOR, DOC_TAG_LABELS, DOC_TAGS, DOC_TYPE_LABELS, MAX_PDF_BYTES, slugify } from '../../lib/storage'
+import { DOC_BUCKET_FOR, DOC_TAG_LABELS, DOC_TAGS, DOC_TYPE_LABELS, assertValidPdfFile, slugify } from '../../lib/storage'
 import { supabase } from '../../lib/supabase'
 import type { DocTag, DocType } from '../../types/database'
 import Modal from '../../components/Modal'
@@ -102,22 +102,19 @@ export default function AdminDocumentsPage() {
     if (fileRef.current) fileRef.current.value = ''
   }
 
-  function chooseFile(file: File | undefined) {
+  async function chooseFile(file: File | undefined) {
     if (!draft || !file) return
     const found = { ...errors }
     delete found.file
-    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
-      found.file = 'Choose a PDF file.'
-      setErrors(found)
-      return
-    }
-    if (file.size > MAX_PDF_BYTES) {
-      found.file = `This file is ${formatBytes(file.size)}. The limit is 10 MB.`
+    try {
+      await assertValidPdfFile(file)
+    } catch (cause) {
+      found.file = cause instanceof Error ? cause.message : 'Choose a valid PDF file.'
       setErrors(found)
       return
     }
     setErrors(found)
-    setDraft({ ...draft, file, title: draft.title || file.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim() })
+    setDraft({ ...draft, file, title: draft.title || file.name.replace(/\\.pdf$/i, '').replace(/[_-]+/g, ' ').trim() })
   }
 
   async function save(event: FormEvent) {
@@ -163,14 +160,34 @@ export default function AdminDocumentsPage() {
     }
 
     const file = draft.file!
+    try {
+      await assertValidPdfFile(file)
+    } catch (cause) {
+      setErrors({ file: cause instanceof Error ? cause.message : 'Choose a valid PDF file.' })
+      return
+    }
     const bucket = DOC_BUCKET_FOR[draft.docType]
     const path = `${draft.unitId}/${Date.now()}-${slugify(common.title) || 'document'}.pdf`
     const docType = draft.docType
 
     const created = await actions.run(
       async () => {
-        const upload = await supabase.storage.from(bucket).upload(path, file, { contentType: 'application/pdf', upsert: false })
+        const upload = await supabase.storage.from(bucket).upload(path, file, {
+          contentType: 'application/pdf',
+          upsert: false,
+        })
         if (upload.error) throw new Error('The upload failed. Check your connection and try again.')
+
+        const { data: verified, error: verifyError } = await supabase.functions.invoke<{
+          path: string
+          valid: boolean
+        }>('admin-document-upload', {
+          body: { bucket, path },
+        })
+        if (verifyError || verified?.path !== path || !verified.valid) {
+          await supabase.storage.from(bucket).remove([path])
+          throw new Error('The secure validation service rejected the PDF. Check the file and try again.')
+        }
 
         const result = await supabase
           .from('revision_documents')
@@ -233,7 +250,7 @@ export default function AdminDocumentsPage() {
     <div>
       <PageHeader
         title="Documents"
-        description="Upload past papers and revision notes as PDFs up to 10 MB. Students only see published documents."
+        description="Upload past papers and revision notes as PDFs up to 50 MB. Students only see published documents."
         actions={
           <Button onClick={openNew} disabled={(data?.units.length ?? 0) === 0}>
             <Icon name="plus" className="size-4" />
@@ -366,7 +383,7 @@ export default function AdminDocumentsPage() {
                   id="pdf-file"
                   type="file"
                   accept="application/pdf,.pdf"
-                  onChange={(event) => chooseFile(event.target.files?.[0])}
+                  onChange={(event) => void chooseFile(event.target.files?.[0])}
                   className="block w-full rounded-xl border border-line bg-navy px-4 py-3 text-sm text-ink file:mr-4 file:rounded-lg file:border-0 file:bg-raised file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-ink"
                 />
                 {errors.file ? (
@@ -376,7 +393,7 @@ export default function AdminDocumentsPage() {
                     {draft.file.name}, {formatBytes(draft.file.size)}
                   </p>
                 ) : (
-                  <p className="mt-1.5 text-sm text-muted">PDF only, up to 10 MB.</p>
+                  <p className="mt-1.5 text-sm text-muted">PDF only, up to 50 MB.</p>
                 )}
               </div>
             )}

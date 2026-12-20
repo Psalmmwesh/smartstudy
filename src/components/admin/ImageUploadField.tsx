@@ -31,10 +31,17 @@ export default function ImageUploadField({ label, folder, value, onChange, disab
     try {
       const image = await prepareImage(file, { maxEdge: 1280 })
       const path = `${folder}/${crypto.randomUUID()}.${image.extension}`
-      const { error: uploadError } = await supabase.storage
-        .from(THUMBNAIL_BUCKET)
-        .upload(path, image.blob, { contentType: image.blob.type, cacheControl: '31536000' })
-      if (uploadError) throw new Error('Could not upload the image. Try again in a moment.')
+      const form = new FormData()
+      form.append('file', image.blob, `thumbnail.${image.extension}`)
+      form.append('bucket', THUMBNAIL_BUCKET)
+      form.append('path', path)
+      const { data: uploaded, error: uploadError } = await supabase.functions.invoke<{ path: string }>(
+        'image-upload',
+        { body: form },
+      )
+      if (uploadError || uploaded?.path !== path) {
+        throw new Error('The secure image upload service rejected the file. Try again in a moment.')
+      }
       onChange(path)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not upload the image.')
