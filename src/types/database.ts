@@ -58,8 +58,8 @@ export type UnitRow = {
   code: string
   title: string
   description: string | null
-  year_of_study: number | null
-  semester: number | null
+  year_of_study: number
+  semester: number
   position: number
   is_published: boolean
   created_at: string
@@ -67,6 +67,7 @@ export type UnitRow = {
   thumbnail_path: string | null
   university_id: string
 }
+
 
 export type EpisodeRow = {
   id: string
@@ -236,7 +237,7 @@ export type Database = {
           },
         ]
       >
-            units: TableDef<
+      units: TableDef<
         UnitRow,
         | 'id'
         | 'description'
@@ -255,15 +256,9 @@ export type Database = {
             referencedRelation: 'courses'
             referencedColumns: ['id']
           },
-          {
-            foreignKeyName: 'units_course_university_fkey'
-            columns: ['course_id', 'university_id']
-            isOneToOne: false
-            referencedRelation: 'courses'
-            referencedColumns: ['id', 'university_id']
-          },
         ]
       >
+
 
       
       episodes: TableDef<

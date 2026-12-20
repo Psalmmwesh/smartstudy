@@ -40,9 +40,10 @@ export default function AllEpisodesPage() {
     {!complete && <EmptyState title="Select your module">Choose a university and course to view its episodes.</EmptyState>}
     {complete && rows.length===0 && <EmptyState title="No episodes in this module">Published episodes from this module will appear here.</EmptyState>}
     {rows.length>0 && <ul className="space-y-3">{rows.map(({episode,unit,status})=><li key={episode.id} className="flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-charcoal p-4">
-      <div className="min-w-0 flex-1"><p className="font-semibold">{episode.title}</p><p className="mt-1 text-sm text-muted">{unitLabel(unit.code,unit.title)} · {formatMinutes(episode.duration_seconds)}</p></div>
-      <EpisodeStatusBadge status={status?.status ?? 'NOT_STARTED'} />
+      <div className="min-w-0 flex-1"><p className="font-semibold">{episode.title}</p><p className="mt-1 text-sm text-muted">{unitLabel(unit.code,unit.title)} · {formatMinutes(episode.duration_seconds ?? 0)}</p></div>
+      <EpisodeStatusBadge progress={status} />
       <Link to={`/app/units/${unit.id}/learn/${episode.id}`} className="rounded-xl border border-line px-4 py-2 text-sm font-semibold hover:bg-raised">Open episode</Link>
     </li>)}</ul>}
   </div>
 }
+

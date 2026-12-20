@@ -1,31 +1,57 @@
-import { useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router'
+import { useAdminActions } from '../../hooks/useAdminActions'
 import { useAsyncData } from '../../hooks/useAsyncData'
-import { unwrap, unwrapMaybe } from '../../lib/db'
+import { ensure, unwrapMaybe } from '../../lib/db'
 import { supabase } from '../../lib/supabase'
 import EpisodeManager from '../../components/admin/EpisodeManager'
-import UnitForm from '../../components/admin/UnitForm'
-import { buttonStyles, EmptyState, ErrorPanel, PageHeader, Skeleton } from '../../components/ui'
+import ImageUploadField from '../../components/admin/ImageUploadField'
+import {
+  Alert,
+  Button,
+  buttonStyles,
+  EmptyState,
+  ErrorPanel,
+  PageHeader,
+  Skeleton,
+  TextAreaField,
+  TextField,
+  Toggle,
+} from '../../components/ui'
 
 async function loadUnit(unitId: string) {
-  const [courses, unit] = await Promise.all([
-    supabase.from('courses').select('id, code, name').order('code').then(unwrap),
-    supabase
-      .from('units')
-      .select('id, course_id, code, title, description, year_of_study, semester, position, is_published, thumbnail_path')
-      .eq('id', unitId)
-      .maybeSingle()
-      .then(unwrapMaybe),
-  ])
-  return { courses, unit }
+  const unit = await supabase
+    .from('units')
+    .select('id, university_id, course_id, code, title, description, year_of_study, semester, position, is_published, thumbnail_path')
+    .eq('id', unitId)
+    .maybeSingle()
+    .then(unwrapMaybe)
+  return { unit }
 }
 
 export default function AdminUnitPage() {
   const { unitId = '' } = useParams()
   const { data, error, loading, reload } = useAsyncData(() => loadUnit(unitId), [unitId])
-  // Bumping the key remounts the form so it shows the freshly saved values.
-  const [formKey, setFormKey] = useState(0)
+  const actions = useAdminActions()
+
+  const [code, setCode] = useState('')
+  const [title, setTitle] = useState('')
+  const [description, setDescription] = useState('')
+  const [position, setPosition] = useState('0')
+  const [published, setPublished] = useState(false)
+  const [thumbnail, setThumbnail] = useState<string | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [savedNotice, setSavedNotice] = useState(false)
+
+  useEffect(() => {
+    if (!data?.unit) return
+    setCode(data.unit.code)
+    setTitle(data.unit.title)
+    setDescription(data.unit.description ?? '')
+    setPosition(String(data.unit.position))
+    setPublished(data.unit.is_published)
+    setThumbnail(data.unit.thumbnail_path)
+  }, [data?.unit])
 
   if (error) return <ErrorPanel message={error} onRetry={reload} />
   if (loading && !data) {
@@ -53,8 +79,44 @@ export default function AdminUnitPage() {
     )
   }
 
-  const { unit, courses } = data
+  const { unit } = data
   const label = `${unit.code} ${unit.title}`
+
+  async function saveUnit(event: FormEvent) {
+    event.preventDefault()
+    setSavedNotice(false)
+    const found: Record<string, string> = {}
+    if (!code.trim()) found.code = 'Enter a unit code.'
+    if (!title.trim()) found.title = 'Enter a unit title.'
+    const order = Number(position)
+    if (!Number.isInteger(order) || order < 0) found.position = 'Enter a whole number of 0 or higher.'
+    setFieldErrors(found)
+    if (Object.keys(found).length > 0) return
+
+    const values = {
+      code: code.trim(),
+      title: title.trim(),
+      description: description.trim() || null,
+      position: order,
+      is_published: published,
+      thumbnail_path: thumbnail,
+    }
+
+    const done = await actions.run(
+      async () => ensure(await supabase.from('units').update(values).eq('id', unit.id)),
+      () => ({
+        action: 'Updated unit',
+        entityType: 'unit',
+        entityId: unit.id,
+        details: { label: `${values.code} ${values.title}` },
+      }),
+    )
+
+    if (done !== null) {
+      setSavedNotice(true)
+      reload()
+    }
+  }
 
   return (
     <div>
@@ -73,22 +135,73 @@ export default function AdminUnitPage() {
           <h2 id="unit-details" className="mb-4 font-display text-xl font-bold tracking-tight">
             Unit details
           </h2>
+
+          <div className="mb-4 rounded-xl border border-electric/30 bg-electric/5 p-3 text-xs text-muted">
+            Locked module: Year {unit.year_of_study} — Semester {unit.semester}
+          </div>
+
+          {actions.error && (
+            <Alert tone="error" className="mb-4">
+              {actions.error}
+            </Alert>
+          )}
+
           {savedNotice && (
             <p role="status" className="mb-4 rounded-xl border border-success/40 bg-success/10 px-4 py-3 text-sm text-success">
               Unit saved.
             </p>
           )}
-          <UnitForm
-            key={formKey}
-            courses={courses}
-            unit={unit}
-            onCancel={() => setFormKey((value) => value + 1)}
-            onSaved={() => {
-              setSavedNotice(true)
-              setFormKey((value) => value + 1)
-              reload()
-            }}
-          />
+
+          <form onSubmit={(event) => void saveUnit(event)} noValidate className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <TextField
+                label="Unit code"
+                value={code}
+                error={fieldErrors.code}
+                onChange={(event) => setCode(event.target.value)}
+              />
+              <TextField
+                label="Unit title"
+                value={title}
+                error={fieldErrors.title}
+                onChange={(event) => setTitle(event.target.value)}
+              />
+            </div>
+
+            <TextAreaField
+              label="Description (optional)"
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+            />
+
+            <TextField
+              label="List position"
+              value={position}
+              error={fieldErrors.position}
+              onChange={(event) => setPosition(event.target.value)}
+            />
+
+            <ImageUploadField
+              label="Unit thumbnail"
+              folder="units"
+              value={thumbnail}
+              onChange={setThumbnail}
+              disabled={actions.busy}
+            />
+
+            <Toggle
+              label="Published"
+              description="Students only see published units."
+              checked={published}
+              onChange={setPublished}
+            />
+
+            <div className="flex justify-end gap-3 pt-2">
+              <Button type="submit" loading={actions.busy}>
+                Save unit
+              </Button>
+            </div>
+          </form>
         </section>
 
         <EpisodeManager unitId={unit.id} unitLabel={label} />

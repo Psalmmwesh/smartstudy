@@ -1,4 +1,4 @@
-import AdminModuleLauncher from '../../components/admin/AdminModuleLauncher'
+
 import { useState, type FormEvent } from 'react'
 import { useAdminActions } from '../../hooks/useAdminActions'
 import { useAsyncData } from '../../hooks/useAsyncData'
@@ -203,9 +203,12 @@ export default function AdminCatalogPage() {
   const shownCourses = (data?.courses ?? []).filter((item) => !universityFilter || item.university_id === universityFilter)
 
   return (
-    <div>
+    
+         <div>
       <PageHeader
         title="Universities and courses"
+
+        
         description="Add institutions and programmes, and switch them on or off. Students only see active universities and published courses."
         actions={
           <Button onClick={() => (tab === 'universities' ? openUniversity() : openCourse())}>

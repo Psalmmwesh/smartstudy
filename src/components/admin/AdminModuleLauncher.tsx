@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { unwrap } from '../../lib/db'
 import { supabase } from '../../lib/supabase'
-import { EmptyState } from '../ui'
+
 
 export default function AdminModuleLauncher(){
   const [universities,setUniversities]=useState<{id:string;name:string}[]>([])
