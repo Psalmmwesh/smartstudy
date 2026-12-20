@@ -296,3 +296,50 @@ The migration does not add an avatar Storage UPDATE policy. Current profile uplo
 - Inspect `AdminUnitPage.tsx` and admin thumbnail/storage helpers before claiming complete episode CRUD, episode thumbnail support, or reorder support.
 - Review admin audit behaviour: `useAdminActions` reports when the underlying change succeeded but audit logging failed; decide whether that partial-success state is acceptable for each operation.
 - Continue to preserve the owner's standing rule: do not push application changes, deploy, or mutate production database state without explicit authorization. Updating this context file is separately authorized by the owner's standing instruction.
+
+
+## 12. Planned AI integration — Question Bank / AI Examiner (future feature)
+
+**Status: PLANNED — not implemented.** The owner explicitly wants AI integrated into the questions part of SmartStudy. Treat this as a planned product feature and preserve it in future development sessions; do not mistake it for an existing capability.
+
+### Intended workflow
+
+1. **Admin paper upload:** Admin uploads past-paper PDFs through the existing Past Papers document workflow. The system uses those papers as source material.
+2. **AI question extraction and analysis:** A secure server-side AI workflow reads/extracts questions and identifies question structure, sub-questions, marks, topics, syllabus coverage, and difficulty. Extracted content should be reviewed/approved by an admin before becoming an official question-bank item where extraction is uncertain.
+3. **Question bank and practice exam generation:** Store structured questions and their marks/topics. Generate original practice questions/exams based on the uploaded papers and extracted topic patterns, without simply reproducing protected papers wholesale. Keep source-paper references for provenance.
+4. **Student exam experience:** Students can start a full timed exam, answer questions, navigate between questions, and submit. The server must enforce the exam deadline and submission state; do not rely on a client-side timer as the authority.
+5. **AI marking:** Use the selected grading approach: lecturer-style marking with clear feedback and partial credit, based on a stored marking rubric/model answer for each question. Marking should explain awarded marks and deductions.
+6. **Results and learning feedback:** After submission, show marks/grade, question-by-question explanations, corrections, model answers, and recommended topics or lessons to revise. Do not reveal model answers or rubrics before submission.
+7. **Review path:** Flag ambiguous answers, low-confidence extraction, and uncertain marking for lecturer/admin human review rather than presenting unreliable marks as definitive.
+
+### Decisions already expressed by the owner
+
+- Source papers: **Option A — admins upload PDFs**.
+- Exam mode: **Option A — full timed exam**.
+- Grading: **Option C — full lecturer-style grading**, including partial credit and explanations.
+- Retake policy is still undecided (same paper versus a fresh variant).
+- AI provider/model and secure server-side runtime have not yet been selected.
+
+### Security, integrity, and architecture requirements
+
+- AI provider API keys and privileged credentials must remain server-side; never place them in the React client or expose them through Vite `VITE_*` variables.
+- Inspect available deployment/server-function options before choosing the backend integration. The current inspected repository did not contain a `netlify/functions/` or `supabase/functions/` directory at the time of inspection.
+- Persist generated questions, exam attempts, answers, rubrics, deadlines, and grading results in a schema designed for ownership and auditability.
+- Enforce student ownership, admin permissions, attempt status, deadlines, and answer visibility with server authorization and strict RLS. Frontend route guards alone are not security.
+- Store question/rubric snapshots for each attempt so later edits to the question bank do not silently change an active or completed exam.
+- Do not expose correct answers, rubrics, hidden prompts, or marking criteria to students before submission.
+- Treat uploaded PDFs and extracted text as untrusted input; defend the AI workflow against prompt injection, malformed files, and content that attempts to override system instructions.
+- Validate uploads and impose file-size/type limits. Keep audit records for paper processing, question approval, exam generation, marking overrides, and human review.
+- Make AI marking transparent about confidence and route uncertain cases to human review.
+- Do not apply database migrations, create AI-provider accounts, incur API costs, or deploy backend functions without the owner's explicit approval.
+
+### Suggested implementation phases
+
+1. Agree on the question-bank schema, attempt lifecycle, retake rules, and human-review workflow.
+2. Choose and configure a server-side AI provider/runtime; add secrets securely.
+3. Build PDF extraction and admin review/approval.
+4. Build structured question bank and original practice-exam generation.
+5. Build the timed student exam interface and server-enforced submission.
+6. Build rubric-based AI marking, partial-credit feedback, and human review.
+7. Build results, model-answer release, revision recommendations, and admin analytics.
+8. Test authorization, RLS, deadline enforcement, prompt-injection handling, marking quality, and cost controls before production release.
