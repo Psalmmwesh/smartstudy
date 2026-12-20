@@ -85,9 +85,6 @@ Deno.serve(async (request) => {
   const { data, error } = await authClient.auth.signInWithPassword({ email, password })
 
   if (error || !data.session) {
-    if (error?.code === "email_not_confirmed" && profile?.email) {
-      return json(200, { ok: false, code: "email_not_confirmed" }, origin)
-    }
     return json(200, { ok: false, code: "invalid_credentials" }, origin)
   }
 
