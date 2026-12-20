@@ -343,6 +343,7 @@ The migration does not add an avatar Storage UPDATE policy. Current profile uplo
 6. Build rubric-based AI marking, partial-credit feedback, and human review.
 7. Build results, model-answer release, revision recommendations, and admin analytics.
 8. Test authorization, RLS, deadline enforcement, prompt-injection handling, marking quality, and cost controls before production release.
+<<<<<<< HEAD
 
 
 ## 13. Phase 5 — security hardening and upload capacity (20 December 2026)
@@ -412,3 +413,5 @@ The migration does not add an avatar Storage UPDATE policy. Current profile uplo
 - PDF/image signature checks are not full malware scanning or structural validation. The PDF validation function runs after direct upload into a private bucket and before creating the published document row.
 - Public thumbnail visibility is unchanged; do not store sensitive images in that bucket.
 - No production database, Storage setting, Edge Function deployment, or Netlify deployment was changed as part of preparing this branch.
+=======
+>>>>>>> d665e2be8b98d327b79b07d7907a7183df1987d3
