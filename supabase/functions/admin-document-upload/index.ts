@@ -6,7 +6,7 @@ const maxBytes = 50 * 1024 * 1024
 const allowedOrigins = (Deno.env.get("SMARTSTUDY_ALLOWED_ORIGINS") ??
   "https://softwarestudy.netlify.app,http://localhost:5173").split(",").map((value) => value.trim()).filter(Boolean)
 
-function headers(request: Request) {
+function responseHeaders(request: Request) {
   const origin = request.headers.get("Origin")
   return {
     "Access-Control-Allow-Origin": origin && allowedOrigins.includes(origin) ? origin : allowedOrigins[0],
@@ -17,11 +17,11 @@ function headers(request: Request) {
   }
 }
 function json(request: Request, status: number, body: Record<string, unknown>) {
-  return new Response(JSON.stringify(body), { status, headers: headers(request) })
+  return new Response(JSON.stringify(body), { status, headers: responseHeaders(request) })
 }
 
 Deno.serve(async (request) => {
-  if (request.method === "OPTIONS") return new Response("ok", { headers: headers(request) })
+  if (request.method === "OPTIONS") return new Response("ok", { headers: responseHeaders(request) })
   if (request.method !== "POST") return json(request, 405, { error: "Method not allowed" })
   const origin = request.headers.get("Origin")
   if (!origin || !allowedOrigins.includes(origin)) return json(request, 403, { error: "Forbidden" })
@@ -40,35 +40,28 @@ Deno.serve(async (request) => {
     return json(request, 403, { error: "Forbidden" })
   }
 
-  let form: FormData
-  try { form = await request.formData() } catch {
-    return json(request, 400, { error: "Expected multipart form data" })
+  let body: { bucket?: unknown; path?: unknown }
+  try { body = await request.json() } catch {
+    return json(request, 400, { error: "Expected JSON body" })
   }
-  const file = form.get("file")
-  const bucket = form.get("bucket")
-  const unitId = form.get("unit_id")
-  const path = form.get("path")
-  if (!(file instanceof File) || typeof bucket !== "string" ||
-      !["revision-docs", "past-papers"].includes(bucket) ||
-      typeof unitId !== "string" || typeof path !== "string" ||
-      !/^[0-9a-f-]{36}$/i.test(unitId) ||
-      !path.startsWith(`${unitId}/`) || !/^[^/]+\/[^/]+\.pdf$/i.test(path)) {
-    return json(request, 400, { error: "Invalid upload details" })
+  const bucket = body.bucket
+  const path = body.path
+  if (typeof bucket !== "string" || !["revision-docs", "past-papers"].includes(bucket) ||
+      typeof path !== "string" || path.length > 500 ||
+      !/^[0-9a-f-]{36}\/[^/]+\.pdf$/i.test(path)) {
+    return json(request, 400, { error: "Invalid document location" })
   }
+
+  const { data: file, error: downloadError } = await userClient.storage.from(bucket).download(path)
+  if (downloadError || !file) return json(request, 404, { error: "Uploaded document could not be read" })
   if (file.size <= 0 || file.size > maxBytes) {
+    await userClient.storage.from(bucket).remove([path])
     return json(request, 413, { error: "PDF must be between 1 byte and 50 MB" })
   }
   const header = new Uint8Array(await file.slice(0, 5).arrayBuffer())
   if (new TextDecoder().decode(header) !== "%PDF-") {
+    await userClient.storage.from(bucket).remove([path])
     return json(request, 415, { error: "File content is not a PDF" })
   }
-
-  const { error: uploadError } = await userClient.storage.from(bucket).upload(path, file, {
-    contentType: "application/pdf", upsert: false,
-  })
-  if (uploadError) {
-    console.error("Admin PDF upload failed", uploadError.message)
-    return json(request, 400, { error: "Upload failed" })
-  }
-  return json(request, 200, { path })
+  return json(request, 200, { path, size: file.size, valid: true })
 })
