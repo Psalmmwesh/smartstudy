@@ -172,31 +172,54 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signIn = useCallback<AuthContextValue['signIn']>(async (identifier, password) => {
     const trimmed = identifier.trim()
+    if (!trimmed) return fail('invalid_credentials', 'Enter your username or email and password.')
 
-    // Username or email: ask the database which email to use.
-    const { data: email, error: resolveError } = await supabase.rpc('resolve_login_email', {
-      identifier: trimmed,
-    })
-    if (resolveError) return classify(resolveError)
-    if (!email) return fail('invalid_credentials', 'Wrong username, email or password.')
-
-    const { error } = await supabase.auth.signInWithPassword({ email, password })
-    if (error) {
-      const result = classify(error)
-      return result.kind === 'email_not_confirmed' ? { ...result, email } : result
+    // Email login goes directly through Supabase Auth. Username lookup stays server-side.
+    if (trimmed.includes('@')) {
+      const email = trimmed.toLowerCase()
+      const { error } = await supabase.auth.signInWithPassword({ email, password })
+      if (error) {
+        const result = classify(error)
+        return result.kind === 'email_not_confirmed' ? { ...result, email } : result
+      }
+      return { ok: true }
     }
-    return { ok: true }
+
+    const { data, error } = await supabase.functions.invoke<{
+      ok: boolean
+      code?: string
+      access_token?: string
+      refresh_token?: string
+    }>('username-login', {
+      body: { username: trimmed.toLowerCase(), password },
+    })
+    if (error) return fail('network', 'Could not reach the secure login service. Try again in a moment.')
+    if (!data?.ok) {
+      if (data?.code === 'email_not_confirmed') {
+        return fail(
+          'email_not_confirmed',
+          'Confirm your email address before logging in. To resend the link, enter your email address instead of your username.',
+        )
+      }
+      if (data?.code === 'rate_limited') {
+        return fail('rate_limited', 'Too many attempts. Wait a minute and try again.')
+      }
+      return fail('invalid_credentials', 'Wrong username or password.')
+    }
+    if (!data.access_token || !data.refresh_token) {
+      return fail('unknown', 'The secure login service returned an incomplete session. Try again.')
+    }
+
+    const { error: sessionError } = await supabase.auth.setSession({
+      access_token: data.access_token,
+      refresh_token: data.refresh_token,
+    })
+    return sessionError ? classify(sessionError) : { ok: true }
   }, [])
 
   const signUp = useCallback<AuthContextValue['signUp']>(async (input) => {
     const username = input.username.trim().toLowerCase()
     const email = input.email.trim().toLowerCase()
-
-    const { data: available, error: availableError } = await supabase.rpc('is_username_available', {
-      p_username: username,
-    })
-    if (availableError) return classify(availableError)
-    if (!available) return fail('username_taken', 'That username is already taken.')
 
     const { data, error } = await supabase.auth.signUp({
       email,
