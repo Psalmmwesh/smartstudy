@@ -29,7 +29,7 @@ export default function UnitsPreview() {
     const { data, error } = await supabase
       .from('units')
       .select(
-        'id, code, title, semester, year_of_study, courses!inner(name, code, universities!inner(name, short_name))',
+        'id, code, title, semester, year_of_study, courses!units_course_id_fkey!inner(name, code, universities!inner(name, short_name))',
       )
       .eq('is_published', true)
       .order('created_at', { ascending: false })

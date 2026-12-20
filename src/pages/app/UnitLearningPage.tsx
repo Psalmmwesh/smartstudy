@@ -15,7 +15,7 @@ async function loadLearning(unitId: string, userId: string) {
   const [unit, episodes] = await Promise.all([
     supabase
       .from('units')
-      .select('id, code, title, courses(name)')
+      .select('id, code, title, courses!units_course_id_fkey(name)')
       .eq('id', unitId)
       .eq('is_published', true)
       .maybeSingle()

@@ -12,7 +12,7 @@ import { Alert, EmptyState, ErrorPanel, PageHeader, Skeleton } from '../../compo
 
 async function loadModuleUnits(courseId: string, year: number, semester: number) {
   return unwrap(await supabase.from('units')
-    .select('id,code,title,semester,year_of_study,course_id,thumbnail_path,courses(id,name,universities(name,short_name))')
+    .select('id,code,title,semester,year_of_study,course_id,thumbnail_path,courses!units_course_id_fkey(id,name,universities(name,short_name))')
     .eq('course_id', courseId).eq('year_of_study', year).eq('semester', semester)
     .eq('is_published', true).order('position').order('code'))
 }

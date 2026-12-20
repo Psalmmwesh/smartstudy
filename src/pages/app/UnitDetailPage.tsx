@@ -16,7 +16,7 @@ async function loadUnit(unitId: string, userId: string) {
     supabase
       .from('units')
       .select(
-        'id, code, title, description, semester, year_of_study, thumbnail_path, courses(name, code, universities(name, short_name))',
+        'id, code, title, description, semester, year_of_study, thumbnail_path, courses!units_course_id_fkey(name, code, universities(name, short_name))',
       )
       .eq('id', unitId)
       .eq('is_published', true)
