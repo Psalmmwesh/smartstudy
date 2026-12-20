@@ -4,7 +4,7 @@ import { useAsyncData } from '../../hooks/useAsyncData'
 import { useDebouncedValue } from '../../hooks/useDebouncedValue'
 import { ensure, friendlyMessage, unwrap } from '../../lib/db'
 import { formatBytes, timeAgo, unitLabel } from '../../lib/format'
-import { DOC_BUCKET_FOR, DOC_TAG_LABELS, DOC_TAGS, DOC_TYPE_LABELS, MAX_PDF_BYTES, assertValidPdfFile, slugify } from '../../lib/storage'
+import { DOC_BUCKET_FOR, DOC_TAG_LABELS, DOC_TAGS, DOC_TYPE_LABELS, assertValidPdfFile, slugify } from '../../lib/storage'
 import { supabase } from '../../lib/supabase'
 import type { DocTag, DocType } from '../../types/database'
 import Modal from '../../components/Modal'
@@ -102,22 +102,19 @@ export default function AdminDocumentsPage() {
     if (fileRef.current) fileRef.current.value = ''
   }
 
-  function chooseFile(file: File | undefined) {
+  async function chooseFile(file: File | undefined) {
     if (!draft || !file) return
     const found = { ...errors }
     delete found.file
-    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
-      found.file = 'Choose a PDF file.'
-      setErrors(found)
-      return
-    }
-    if (file.size > MAX_PDF_BYTES) {
-      found.file = `This file is ${formatBytes(file.size)}. The limit is 10 MB.`
+    try {
+      await assertValidPdfFile(file)
+    } catch (cause) {
+      found.file = cause instanceof Error ? cause.message : 'Choose a valid PDF file.'
       setErrors(found)
       return
     }
     setErrors(found)
-    setDraft({ ...draft, file, title: draft.title || file.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim() })
+    setDraft({ ...draft, file, title: draft.title || file.name.replace(/\\.pdf$/i, '').replace(/[_-]+/g, ' ').trim() })
   }
 
   async function save(event: FormEvent) {
@@ -163,14 +160,30 @@ export default function AdminDocumentsPage() {
     }
 
     const file = draft.file!
+    try {
+      await assertValidPdfFile(file)
+    } catch (cause) {
+      setErrors({ file: cause instanceof Error ? cause.message : 'Choose a valid PDF file.' })
+      return
+    }
     const bucket = DOC_BUCKET_FOR[draft.docType]
     const path = `${draft.unitId}/${Date.now()}-${slugify(common.title) || 'document'}.pdf`
     const docType = draft.docType
 
     const created = await actions.run(
       async () => {
-        const upload = await supabase.storage.from(bucket).upload(path, file, { contentType: 'application/pdf', upsert: false })
-        if (upload.error) throw new Error('The upload failed. Check your connection and try again.')
+        const form = new FormData()
+        form.append('file', file, file.name)
+        form.append('bucket', bucket)
+        form.append('unit_id', draft.unitId)
+        form.append('path', path)
+        const { data: uploaded, error: uploadError } = await supabase.functions.invoke<{ path: string }>(
+          'admin-document-upload',
+          { body: form },
+        )
+        if (uploadError || uploaded?.path !== path) {
+          throw new Error('The secure upload service rejected the PDF. Check the file and try again.')
+        }
 
         const result = await supabase
           .from('revision_documents')
