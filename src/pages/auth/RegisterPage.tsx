@@ -10,7 +10,6 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const PASSWORD_PATTERN = /^(?=.*[A-Za-z])(?=.*\d).{8,}$/
 
 type Option = { id: string; label: string }
-type UsernameStatus = 'idle' | 'checking' | 'available' | 'taken' | 'error'
 
 type FormState = {
   fullName: string
@@ -55,7 +54,6 @@ export default function RegisterPage() {
   const [loadingCourses, setLoadingCourses] = useState(false)
   const [catalogError, setCatalogError] = useState<string | null>(null)
 
-  const [usernameStatus, setUsernameStatus] = useState<UsernameStatus>('idle')
 
   const [registeredEmail, setRegisteredEmail] = useState<string | null>(null)
   const [cooldown, setCooldown] = useState(0)
@@ -114,30 +112,6 @@ export default function RegisterPage() {
     }
   }, [form.universityId])
 
-  // Live username availability check, 450 ms after the last keystroke.
-  useEffect(() => {
-    const candidate = form.username.trim().toLowerCase()
-    if (!USERNAME_PATTERN.test(candidate)) {
-      setUsernameStatus('idle')
-      return
-    }
-
-    setUsernameStatus('checking')
-    let active = true
-    const timer = window.setTimeout(() => {
-      void supabase.rpc('is_username_available', { p_username: candidate }).then(({ data, error }) => {
-        if (!active) return
-        if (error) setUsernameStatus('error')
-        else setUsernameStatus(data ? 'available' : 'taken')
-      })
-    }, 450)
-
-    return () => {
-      active = false
-      window.clearTimeout(timer)
-    }
-  }, [form.username])
-
   // Cooldown for the resend button.
   useEffect(() => {
     if (cooldown <= 0) return
@@ -153,8 +127,6 @@ export default function RegisterPage() {
 
     if (!USERNAME_PATTERN.test(username)) {
       next.username = 'Use 3 to 20 characters: lowercase letters, numbers and underscores.'
-    } else if (usernameStatus === 'taken') {
-      next.username = 'That username is already taken.'
     }
 
     if (!EMAIL_PATTERN.test(form.email.trim())) next.email = 'Enter a valid email address.'
@@ -252,14 +224,7 @@ export default function RegisterPage() {
     )
   }
 
-  const usernameHint =
-    usernameStatus === 'checking'
-      ? 'Checking availability'
-      : usernameStatus === 'available'
-        ? 'Username is available'
-        : usernameStatus === 'error'
-          ? 'Could not check availability right now. We will check again when you submit.'
-          : 'Lowercase letters, numbers and underscores, 3 to 20 characters.'
+  const usernameHint = 'Lowercase letters, numbers and underscores, 3 to 20 characters. The username is checked securely when you create your account.'
 
   return (
     <AuthShell
