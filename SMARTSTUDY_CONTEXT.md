@@ -380,3 +380,35 @@ The migration does not add an avatar Storage UPDATE policy. Current profile uplo
 - Browser-side PDF/image checks can be bypassed by a malicious client; the Storage object-size limits and RLS remain the enforcement boundary. For strict content verification, add a server-side scanner/processor before publishing untrusted documents.
 - The persistent login limiter is per IP. Supabase Auth built-in rate limits should remain enabled as a second layer; consider edge/WAF-level controls for distributed abuse and CAPTCHA if attack patterns warrant it.
 
+
+
+## 13. Phase 5 — approved security hardening (20 December 2026)
+
+**Owner decision:** retain username login. The owner approved the Phase 5 security fixes and upload-size changes. Work is prepared on the GitHub branch `phase-5-security-hardening`; it has not been merged into `main`, deployed to Netlify, or applied to the live Supabase project.
+
+### Changes prepared on the branch
+
+- Username login now uses the server-side `username-login` Edge Function. Email login continues to use Supabase Auth directly. The function resolves usernames with a server-only Supabase service credential and returns only a successful Auth session; failures are generic. It applies a database-backed limit of 10 attempts per observed edge IP per five-minute window.
+- The old `resolve_login_email(text)` and `is_username_available(text)` RPCs are revoked from browser roles in Migration 004. The frontend no longer calls the public username availability RPC; uniqueness is checked by the database when a profile is created/updated.
+- `admin-document-upload` verifies the stored PDF object server-side after direct private Storage upload, including the `%PDF-` header and 50 MB limit. Invalid files are removed before the document row is created.
+- `image-upload` validates thumbnail/avatar signatures and the 5 MB limit server-side, checks the authenticated user's role/suspension status, and restricts student uploads to their own avatar folder.
+- Browser-side checks also validate PDF and image signatures and enforce the new size limits.
+- PDF signed preview URLs are capped at 10 minutes. Downloads continue to use 60-second links.
+- Migration 004 increases the two private PDF buckets to 50 MB and thumbnails to 5 MB, revokes legacy lookup RPCs, and creates the private username-login rate-limit table/function.
+- README now documents the actual SmartStudy stack, features, environment variables, Migration 004, Edge Function deployment and security boundaries.
+
+### Deployment order and remaining work
+
+1. Review and apply `supabase/migrations/004_increase_upload_limits.sql` in the Supabase SQL Editor. Do not rerun Migration 003.
+2. Deploy `username-login` with JWT verification disabled (it performs its own Origin and rate-limit checks), plus `admin-document-upload` and `image-upload` with normal JWT verification enabled.
+3. Set `SMARTSTUDY_ALLOWED_ORIGINS` to the exact production site origin (and any explicitly approved preview/dev origins).
+4. Configure Supabase Storage's global upload limit to at least 50 MB (subject to the project's plan limit) and verify all three bucket limits.
+5. Enable leaked-password protection in Supabase Auth settings and test signup, password reset, and password change.
+6. Run production build, browser flows, and anonymous/student/admin API tests after deploying the branch. These tests have not yet been run from this environment.
+
+### Explicit limitations
+
+- Client route guards are not treated as security controls; RLS and server-side authorization remain authoritative.
+- PDF/image signature checks are not full malware scanning or structural validation. The PDF validation function runs after direct upload into a private bucket and before creating the published document row.
+- Public thumbnail visibility is unchanged; do not store sensitive images in that bucket.
+- No production database, Storage setting, Edge Function deployment, or Netlify deployment was changed as part of preparing this branch.
