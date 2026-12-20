@@ -70,12 +70,18 @@ Username-to-email resolution is deliberately server-side. Deploy `supabase/funct
 
 ```bash
 supabase functions deploy username-login --no-verify-jwt
+supabase functions deploy admin-document-upload
+supabase functions deploy image-upload
 supabase secrets set SMARTSTUDY_ALLOWED_ORIGINS=https://softwarestudy.netlify.app
 ```
 
 The function uses the platform-provided `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` environment variables. Do not expose the service-role key to the browser. Add any legitimate preview/development origins explicitly to `SMARTSTUDY_ALLOWED_ORIGINS`; do not use a wildcard.
 
-The endpoint checks the browser Origin, validates username/password input, applies a persistent limit of 10 username-login attempts per IP per five-minute window, resolves the username using server-only credentials, and returns only a successful Auth session or a generic failure. Unknown usernames are sent through the same Auth password-verification path using a synthetic address. Supabase Auth's own rate limits remain an additional layer.
+The endpoint checks the browser Origin, validates username/password input, applies a persistent limit of 10 username-login attempts per edge-observed IP per five-minute window, resolves the username using server-only credentials, and returns only a successful Auth session or a generic failure. Unknown usernames are sent through the same Auth password-verification path using a synthetic address. Supabase Auth's own rate limits remain an additional layer.
+
+The `admin-document-upload` function verifies the already-uploaded private PDF object using the authenticated admin's Storage permissions. The browser uploads directly to Storage so the 50 MB file does not have to pass through an Edge Function request body. Invalid objects are deleted before a document database row is created. The `image-upload` function handles 5 MB thumbnails and avatars, verifies JPEG/PNG/WebP file signatures, and checks that non-admin users only upload within their own avatar folder.
+
+The PDF/image header checks verify file signatures, not full malware safety or PDF structural integrity. Continue to treat uploaded content as untrusted.
 
 Because this endpoint accepts unauthenticated login requests, `verify_jwt = false` is intentional. The function enforces its own Origin and rate-limit checks. Test it from the production site and a disallowed origin before considering the rollout complete.
 
