@@ -67,7 +67,7 @@ Deno.serve(async (request) => {
     console.error("Username login rate limiter unavailable", rateError.message)
     return json(503, { ok: false, code: "temporarily_unavailable" }, origin)
   }
-  if (!allowed) return json(429, { ok: false, code: "rate_limited" }, origin)
+  if (!allowed) return json(200, { ok: false, code: "rate_limited" }, origin)
 
   const { data: profile, error: lookupError } = await admin
     .from("profiles")
