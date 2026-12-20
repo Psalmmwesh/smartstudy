@@ -343,3 +343,72 @@ The migration does not add an avatar Storage UPDATE policy. Current profile uplo
 6. Build rubric-based AI marking, partial-credit feedback, and human review.
 7. Build results, model-answer release, revision recommendations, and admin analytics.
 8. Test authorization, RLS, deadline enforcement, prompt-injection handling, marking quality, and cost controls before production release.
+
+
+## 13. Phase 5 — security hardening and upload capacity (20 December 2026)
+
+**Owner decision:** retain username login. Owner approved implementation of the security fixes and repository changes. This is a staged change set on branch `phase-5-security-hardening`; it has not been merged into `main`, deployed to Netlify, or applied to the live Supabase project.
+
+### Changes prepared in this branch
+
+- Username login now calls a server-side `username-login` Supabase Edge Function. Email login remains direct through Supabase Auth.
+- Registration and profile editing no longer call the public `is_username_available` RPC. The database unique constraint and signup/profile write path remain the final uniqueness authority.
+- The Edge Function resolves usernames using the service-role key only on the server, performs password verification through Supabase Auth, returns generic invalid-credential responses, and never returns an email address. Email-not-confirmed responses are generic and instruct the user to use email login to resend confirmation.
+- Migration 004 revokes browser execution of `resolve_login_email(text)` and `is_username_available(text)`; only `service_role` can execute the resolver. It adds a private rate-limit table and a service-role-only RPC allowing 10 attempts per IP per five-minute window.
+- Edge Function CORS is restricted to explicitly configured origins. It uses the Supabase-provided service-role secret server-side and has `verify_jwt = false` because it is an unauthenticated login endpoint with its own Origin/rate-limit checks.
+- PDF validation checks the actual `%PDF-` header and a 50 MB frontend limit. Thumbnail input checks JPEG/PNG/WebP signatures and a 5 MB source limit before image decode/re-encoding. These browser checks do not replace server-side malware/content scanning.
+- Shared signed PDF preview URL helper caps requested expiry to 10 minutes. Download URLs remain one minute.
+- Migration 004 raises `revision-docs` and `past-papers` to 50 MB and `thumbnails` to 5 MB without changing bucket visibility or MIME allowlists.
+- README now documents actual features, setup, Storage limits, migration/function deployment, environment variables and security notes.
+
+### Rollout steps still required
+
+1. Review and apply `supabase/migrations/004_increase_upload_limits.sql` in Supabase SQL Editor. Migration 003 is already applied and must not be rerun.
+2. Deploy `supabase/functions/username-login` with Supabase CLI and configure `SMARTSTUDY_ALLOWED_ORIGINS` for the production origin and any required preview origin.
+3. Verify Storage limits and function grants in Supabase.
+4. Test username and email login, invalid credentials, unconfirmed email, throttling, disallowed origins, registration duplicate usernames, profile username changes, student/admin authorization, and PDF/image upload boundaries.
+5. Enable Supabase leaked-password protection in the Auth dashboard and test password flows.
+6. Build and deploy the frontend branch after verification.
+
+### Verification status and caveats
+
+- Live SQL inspection confirmed the original `resolve_login_email(text)` and `is_username_available(text)` functions were SECURITY DEFINER and executable by `anon` and `authenticated`; the resolver returned the profile email for a username.
+- No production database mutation, Storage-setting change, Edge Function deployment, or Netlify deployment has been performed as part of this branch preparation.
+- The production project currently has no Edge Functions according to the previous audit.
+- The current environment could not clone the GitHub repository through the container network, so local npm install/build and browser/E2E testing have not been completed. Do not describe this branch as build-verified or penetration-tested.
+- The migration and Edge Function must be reviewed and applied/deployed before username login on the updated frontend can work in production. Until then, keep the current production frontend unchanged.
+- Browser-side PDF/image checks can be bypassed by a malicious client; the Storage object-size limits and RLS remain the enforcement boundary. For strict content verification, add a server-side scanner/processor before publishing untrusted documents.
+- The persistent login limiter is per IP. Supabase Auth built-in rate limits should remain enabled as a second layer; consider edge/WAF-level controls for distributed abuse and CAPTCHA if attack patterns warrant it.
+
+
+
+## 13. Phase 5 — approved security hardening (20 December 2026)
+
+**Owner decision:** retain username login. The owner approved the Phase 5 security fixes and upload-size changes. Work is prepared on the GitHub branch `phase-5-security-hardening`; it has not been merged into `main`, deployed to Netlify, or applied to the live Supabase project.
+
+### Changes prepared on the branch
+
+- Username login now uses the server-side `username-login` Edge Function. Email login continues to use Supabase Auth directly. The function resolves usernames with a server-only Supabase service credential and returns only a successful Auth session; failures are generic. It applies a database-backed limit of 10 attempts per observed edge IP per five-minute window.
+- The old `resolve_login_email(text)` and `is_username_available(text)` RPCs are revoked from browser roles in Migration 004. The frontend no longer calls the public username availability RPC; uniqueness is checked by the database when a profile is created/updated.
+- `admin-document-upload` verifies the stored PDF object server-side after direct private Storage upload, including the `%PDF-` header and 50 MB limit. Invalid files are removed before the document row is created.
+- `image-upload` validates thumbnail/avatar signatures and the 5 MB limit server-side, checks the authenticated user's role/suspension status, and restricts student uploads to their own avatar folder.
+- Browser-side checks also validate PDF and image signatures and enforce the new size limits.
+- PDF signed preview URLs are capped at 10 minutes. Downloads continue to use 60-second links.
+- Migration 004 increases the two private PDF buckets to 50 MB and thumbnails to 5 MB, revokes legacy lookup RPCs, and creates the private username-login rate-limit table/function.
+- README now documents the actual SmartStudy stack, features, environment variables, Migration 004, Edge Function deployment and security boundaries.
+
+### Deployment order and remaining work
+
+1. Review and apply `supabase/migrations/004_increase_upload_limits.sql` in the Supabase SQL Editor. Do not rerun Migration 003.
+2. Deploy `username-login` with JWT verification disabled (it performs its own Origin and rate-limit checks), plus `admin-document-upload` and `image-upload` with normal JWT verification enabled.
+3. Set `SMARTSTUDY_ALLOWED_ORIGINS` to the exact production site origin (and any explicitly approved preview/dev origins).
+4. Configure Supabase Storage's global upload limit to at least 50 MB (subject to the project's plan limit) and verify all three bucket limits.
+5. Enable leaked-password protection in Supabase Auth settings and test signup, password reset, and password change.
+6. Run production build, browser flows, and anonymous/student/admin API tests after deploying the branch. These tests have not yet been run from this environment.
+
+### Explicit limitations
+
+- Client route guards are not treated as security controls; RLS and server-side authorization remain authoritative.
+- PDF/image signature checks are not full malware scanning or structural validation. The PDF validation function runs after direct upload into a private bucket and before creating the published document row.
+- Public thumbnail visibility is unchanged; do not store sensitive images in that bucket.
+- No production database, Storage setting, Edge Function deployment, or Netlify deployment was changed as part of preparing this branch.
