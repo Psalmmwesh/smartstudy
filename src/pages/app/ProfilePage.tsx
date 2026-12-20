@@ -142,10 +142,17 @@ export default function ProfilePage() {
     try {
       const image = await prepareImage(file, { maxEdge: 512 })
       const path = `avatars/${userId}/avatar-${Date.now()}.${image.extension}`
-      const upload = await supabase.storage
-        .from(THUMBNAIL_BUCKET)
-        .upload(path, image.blob, { contentType: image.blob.type, cacheControl: '31536000' })
-      if (upload.error) throw new Error('Could not upload your photo. Try again in a moment.')
+      const form = new FormData()
+      form.append('file', image.blob, `avatar.${image.extension}`)
+      form.append('bucket', THUMBNAIL_BUCKET)
+      form.append('path', path)
+      const { data: uploaded, error: uploadError } = await supabase.functions.invoke<{ path: string }>(
+        'image-upload',
+        { body: form },
+      )
+      if (uploadError || uploaded?.path !== path) {
+        throw new Error('The secure image upload service rejected your photo. Try again in a moment.')
+      }
 
       const publicUrl = supabase.storage.from(THUMBNAIL_BUCKET).getPublicUrl(path).data.publicUrl
       const previous = profile.avatar_url
