@@ -2,190 +2,60 @@ import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useAdminActions } from '../../hooks/useAdminActions'
 import { useAsyncData } from '../../hooks/useAsyncData'
-import { useDebouncedValue } from '../../hooks/useDebouncedValue'
 import { ensure, unwrap } from '../../lib/db'
 import { thumbnailUrl } from '../../lib/storage'
 import { supabase } from '../../lib/supabase'
 import Modal from '../../components/Modal'
-import { Icon } from '../../components/student/icons'
 import UnitForm from '../../components/admin/UnitForm'
-import { deleteThumbnail } from '../../components/admin/ImageUploadField'
-import { Alert, Badge, Button, ConfirmButton, EmptyState, ErrorPanel, PageHeader, SelectField, Skeleton, TextField } from '../../components/ui'
+import { Alert, Badge, Button, EmptyState, ErrorPanel, PageHeader, Skeleton } from '../../components/ui'
 
-async function loadUnits() {
-  const [courses, units] = await Promise.all([
-    supabase.from('courses').select('id, code, name').order('code').then(unwrap),
-    supabase
-      .from('units')
-      .select('id, course_id, code, title, description, year_of_study, semester, position, is_published, thumbnail_path, episodes(count)')
-      .order('code')
-      .then(unwrap),
+async function loadBuilder() {
+  const [universities,courses,units]=await Promise.all([
+    supabase.from('universities').select('id,name,short_name').order('name').then(unwrap),
+    supabase.from('courses').select('id,university_id,code,name').order('code').then(unwrap),
+    supabase.from('units').select('id,university_id,course_id,code,title,description,year_of_study,semester,position,is_published,thumbnail_path,episodes(count)').order('position').then(unwrap),
   ])
-  return { courses, units }
+  return {universities,courses,units}
 }
-
 export default function AdminUnitsPage() {
-  const navigate = useNavigate()
-  const { data, error, loading, reload } = useAsyncData(loadUnits, [])
-  const actions = useAdminActions()
-
-  const [query, setQuery] = useState('')
-  const [courseId, setCourseId] = useState('')
-  const [creating, setCreating] = useState(false)
-  const search = useDebouncedValue(query.trim().toLowerCase(), 200)
-
-  const courseName = useMemo(() => new Map((data?.courses ?? []).map((course) => [course.id, course.code])), [data])
-
-  const visible = (data?.units ?? []).filter((unit) => {
-    if (courseId && unit.course_id !== courseId) return false
-    if (!search) return true
-    return `${unit.code} ${unit.title}`.toLowerCase().includes(search)
-  })
-
-  async function togglePublished(unit: NonNullable<typeof data>['units'][number]) {
-    const next = !unit.is_published
-    const done = await actions.run(
-      async () => ensure(await supabase.from('units').update({ is_published: next }).eq('id', unit.id)),
-      () => ({
-        action: next ? 'Published unit' : 'Unpublished unit',
-        entityType: 'unit',
-        entityId: unit.id,
-        details: { label: `${unit.code} ${unit.title}` },
-      }),
-    )
-    if (done !== null) reload()
+  const navigate=useNavigate()
+  const {data,error,loading,reload}=useAsyncData(loadBuilder,[])
+  const actions=useAdminActions()
+  const [universityId,setUniversityId]=useState('')
+  const [courseId,setCourseId]=useState('')
+  const [year,setYear]=useState('')
+  const [semester,setSemester]=useState('')
+  const [query,setQuery]=useState('')
+  const [creating,setCreating]=useState(false)
+  const courses=useMemo(()=>(data?.courses??[]).filter(c=>c.university_id===universityId),[data,universityId])
+  const selectedCourse=courses.find(c=>c.id===courseId)
+  const selectedUni=data?.universities.find(u=>u.id===universityId)
+  const ready=Boolean(universityId&&courseId&&year&&semester&&selectedCourse)
+  const visible=(data?.units??[]).filter(u=>ready&&u.university_id===universityId&&u.course_id===courseId&&u.year_of_study===Number(year)&&u.semester===Number(semester)&&`${u.code} ${u.title}`.toLowerCase().includes(query.toLowerCase()))
+  async function toggle(unit:NonNullable<typeof data>['units'][number]) {
+    const next=!unit.is_published
+    const done=await actions.run(async()=>ensure(await supabase.from('units').update({is_published:next}).eq('id',unit.id)),()=>({action:next?'Published unit':'Unpublished unit',entityType:'unit',entityId:unit.id,details:{label:unit.code}}))
+    if(done!==null) reload()
   }
-
-  async function remove(unit: NonNullable<typeof data>['units'][number]) {
-    const done = await actions.run(
-      async () => ensure(await supabase.from('units').delete().eq('id', unit.id)),
-      () => ({
-        action: 'Deleted unit',
-        entityType: 'unit',
-        entityId: unit.id,
-        details: { label: `${unit.code} ${unit.title}` },
-      }),
-    )
-    if (done !== null) {
-      await deleteThumbnail(unit.thumbnail_path)
-      reload()
-    }
+  async function remove(unit:NonNullable<typeof data>['units'][number]) {
+    const done=await actions.run(async()=>ensure(await supabase.from('units').delete().eq('id',unit.id)),()=>({action:'Deleted unit',entityType:'unit',entityId:unit.id,details:{label:unit.code}}))
+    if(done!==null) reload()
   }
-
-  return (
-    <div>
-      <PageHeader
-        title="Units and episodes"
-        description="Create units, then open one to add episodes and videos. Students only see published units and episodes."
-        actions={
-          <Button onClick={() => setCreating(true)} disabled={(data?.courses.length ?? 0) === 0}>
-            <Icon name="plus" className="size-4" />
-            New unit
-          </Button>
-        }
-      />
-
-      {actions.error && (
-        <Alert tone="error" className="mb-4">
-          {actions.error}
-        </Alert>
-      )}
-
-      {error ? (
-        <ErrorPanel message={error} onRetry={reload} />
-      ) : loading && !data ? (
-        <div className="space-y-3" aria-busy="true">
-          <Skeleton className="h-24" />
-          <Skeleton className="h-24" />
-        </div>
-      ) : data && data.courses.length === 0 ? (
-        <EmptyState
-          title="Add a course first"
-          action={
-            <Link to="/admin/catalog" className="rounded-xl bg-brand px-5 py-3 text-sm font-semibold text-white">
-              Go to universities and courses
-            </Link>
-          }
-        >
-          Every unit belongs to a course.
-        </EmptyState>
-      ) : (
-        <>
-          <div className="mb-6 grid gap-4 rounded-2xl border border-line bg-charcoal p-5 sm:grid-cols-2">
-            <TextField label="Search units" type="search" placeholder="Code or title" value={query} onChange={(event) => setQuery(event.target.value)} />
-            <SelectField label="Course" value={courseId} onChange={(event) => setCourseId(event.target.value)}>
-              <option value="">All courses</option>
-              {data?.courses.map((course) => (
-                <option key={course.id} value={course.id}>
-                  {course.code} {'\u2013'} {course.name}
-                </option>
-              ))}
-            </SelectField>
-          </div>
-
-          {visible.length === 0 ? (
-            <EmptyState title={(data?.units.length ?? 0) === 0 ? 'No units yet' : 'No units match'}>
-              {(data?.units.length ?? 0) === 0 ? 'Create the first unit to start adding episodes.' : 'Try a different search or course.'}
-            </EmptyState>
-          ) : (
-            <ul className="space-y-3">
-              {visible.map((unit) => {
-                const image = thumbnailUrl(unit.thumbnail_path)
-                const episodeCount = unit.episodes[0]?.count ?? 0
-                return (
-                  <li key={unit.id} className="flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-charcoal p-4">
-                    {image ? (
-                      <img src={image} alt="" className="h-16 w-28 rounded-lg object-cover" />
-                    ) : (
-                      <div className="grid h-16 w-28 place-items-center rounded-lg bg-navy text-xs text-muted">No image</div>
-                    )}
-                    <div className="min-w-0 flex-1 basis-56">
-                      <p className="font-display text-lg font-bold leading-snug tracking-tight">
-                        <Link to={`/admin/units/${unit.id}`} className="hover:underline">
-                          {unit.code} {'\u2013'} {unit.title}
-                        </Link>
-                      </p>
-                      <p className="text-sm text-muted">
-                        {courseName.get(unit.course_id)}. {episodeCount} {episodeCount === 1 ? 'episode' : 'episodes'}
-                      </p>
-                    </div>
-                    <Badge tone={unit.is_published ? 'success' : 'neutral'}>{unit.is_published ? 'Published' : 'Draft'}</Badge>
-                    <div className="flex flex-wrap gap-2">
-                      <Button variant="secondary" className="!px-3 !py-1.5" disabled={actions.busy} onClick={() => void togglePublished(unit)}>
-                        {unit.is_published ? 'Unpublish' : 'Publish'}
-                      </Button>
-                      <Link
-                        to={`/admin/units/${unit.id}`}
-                        className="inline-flex items-center gap-2 rounded-xl border border-line bg-charcoal px-3 py-1.5 text-sm font-semibold hover:bg-raised"
-                      >
-                        <Icon name="edit" className="size-4" />
-                        Manage
-                      </Link>
-                      <ConfirmButton disabled={actions.busy} confirmLabel="Delete unit and its episodes" onConfirm={() => void remove(unit)}>
-                        Delete
-                      </ConfirmButton>
-                    </div>
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-        </>
-      )}
-
-      {creating && data && (
-        <Modal title="New unit" onClose={() => setCreating(false)}>
-          <div className="p-5">
-            <UnitForm
-              courses={data.courses}
-              unit={null}
-              defaultCourseId={courseId}
-              onCancel={() => setCreating(false)}
-              onSaved={(id) => navigate(`/admin/units/${id}`)}
-            />
-          </div>
-        </Modal>
-      )}
-    </div>
-  )
+  return <div>
+    <PageHeader title="Modular unit builder" description="Select the exact university, course, year and semester before viewing or editing units." actions={<Button disabled={!ready} onClick={()=>setCreating(true)}>Add unit to this module</Button>}/>
+    {actions.error&&<Alert tone="error" className="mb-4">{actions.error}</Alert>}
+    {error&&<ErrorPanel message={error} onRetry={reload}/>}
+    {loading&&!data&&<Skeleton className="h-40"/>}
+    {data&&<>
+      <section className="mb-6 grid gap-3 rounded-2xl border border-line bg-charcoal p-5 sm:grid-cols-2 xl:grid-cols-4">
+        <label className="text-sm">1. University<select className="mt-1 w-full rounded-xl border border-line bg-navy p-3" value={universityId} onChange={e=>{setUniversityId(e.target.value);setCourseId('');setYear('');setSemester('')}}><option value="">Select university</option>{data.universities.map(u=><option key={u.id} value={u.id}>{u.name}</option>)}</select></label>
+        <label className="text-sm">2. Course<select className="mt-1 w-full rounded-xl border border-line bg-navy p-3" value={courseId} disabled={!universityId} onChange={e=>{setCourseId(e.target.value);setYear('');setSemester('')}}><option value="">Select course</option>{courses.map(c=><option key={c.id} value={c.id}>{c.code} — {c.name}</option>)}</select></label>
+        <label className="text-sm">3. Year<select className="mt-1 w-full rounded-xl border border-line bg-navy p-3" value={year} disabled={!courseId} onChange={e=>setYear(e.target.value)}><option value="">Select year</option>{[1,2,3,4].map(n=><option key={n} value={n}>Year {n}</option>)}</select></label>
+        <label className="text-sm">4. Semester<select className="mt-1 w-full rounded-xl border border-line bg-navy p-3" value={semester} disabled={!year} onChange={e=>setSemester(e.target.value)}><option value="">Select semester</option>{[1,2].map(n=><option key={n} value={n}>Semester {n}</option>)}</select></label>
+      </section>
+      {ready&&<div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><p className="font-display text-lg font-bold">{selectedUni?.name} • {selectedCourse?.name} • Year {year} — Semester {semester}</p><p className="text-sm text-muted">{visible.length} units in this module</p></div><input className="rounded-xl border border-line bg-charcoal px-3 py-2" placeholder="Search this module" value={query} onChange={e=>setQuery(e.target.value)}/></div>}
+      {!ready?<EmptyState title="Select a module first">Unit lists and content management stay hidden until all four module levels are selected.</EmptyState>:visible.length===0?<EmptyState title="No units in this module">Add the first unit to this exact module.</EmptyState>:<ul className="space-y-3">{visible.map(unit=><li key={unit.id} className="flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-charcoal p-4">{unit.thumbnail_path?<img src={thumbnailUrl(unit.thumbnail_path)??''} alt="" className="h-14 w-24 rounded-lg object-cover"/>:<div className="h-14 w-24 rounded-lg bg-navy"/>}<div className="min-w-0 flex-1"><Link to={`/admin/units/${unit.id}`} className="font-semibold hover:underline">{unit.code} — {unit.title}</Link><p className="text-sm text-muted">{unit.episodes[0]?.count??0} episodes</p></div><Badge tone={unit.is_published?'success':'neutral'}>{unit.is_published?'Published':'Draft'}</Badge><Button variant="secondary" onClick={()=>void toggle(unit)}>{unit.is_published?'Unpublish':'Publish'}</Button><Link to={`/admin/units/${unit.id}`} className="rounded-xl border border-line px-3 py-2 text-sm">Manage content</Link><Button variant="danger" onClick={()=>{if(confirm(`Delete ${unit.code} and its content?`))void remove(unit)}}>Delete</Button></li>)}</ul>}
+      {creating&&ready&&<Modal title="Add unit to selected module" onClose={()=>setCreating(false)}><div className="p-5"><UnitForm module={{universityId,courseId,year:Number(year),semester:Number(semester)}} onCancel={()=>setCreating(false)} onSaved={id=>navigate(`/admin/units/${id}`)}/></div></Modal>}
+    </>}
+  </div>
 }

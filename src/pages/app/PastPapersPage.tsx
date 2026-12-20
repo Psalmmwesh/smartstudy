@@ -1,5 +1,2 @@
-import DocumentHub from '../../components/student/DocumentHub'
-
-export default function PastPapersPage() {
-  return <DocumentHub mode="PAST_PAPER" />
-}
+import ModuleDocumentHub from '../../components/student/ModuleDocumentHub'
+export default function PastPapersPage() { return <ModuleDocumentHub mode="PAST_PAPER" /> }

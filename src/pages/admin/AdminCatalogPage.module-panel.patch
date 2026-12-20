@@ -1,0 +1,5 @@
+Add this import to src/pages/admin/AdminCatalogPage.tsx:
+
+import AdminModuleLauncher from '../../components/admin/AdminModuleLauncher'
+
+Then render <AdminModuleLauncher /> immediately after the existing PageHeader. This keeps the current university/course CRUD intact while making the module builder discoverable from the catalogue page.

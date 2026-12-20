@@ -6,6 +6,7 @@ export type EnrolledUnit = {
   id: string
   code: string
   title: string
+  course_id: string
   semester: number | null
   year_of_study: number | null
   courseName: string | null
@@ -33,7 +34,7 @@ export async function loadEnrolledLearning(userId: string): Promise<EnrolledLear
   const enrolments = unwrap(
     await supabase
       .from('unit_enrolments')
-      .select('unit_id, enrolled_at, units!inner(id, code, title, semester, year_of_study, thumbnail_path, courses(name))')
+      .select('unit_id, enrolled_at, units!inner(id, code, title, course_id, semester, year_of_study, thumbnail_path, courses(name))')
       .eq('user_id', userId)
       .order('enrolled_at', { ascending: false }),
   )
@@ -42,6 +43,7 @@ export async function loadEnrolledLearning(userId: string): Promise<EnrolledLear
     id: row.units.id,
     code: row.units.code,
     title: row.units.title,
+    course_id: row.units.course_id,
     semester: row.units.semester,
     year_of_study: row.units.year_of_study,
     courseName: row.units.courses?.name ?? null,

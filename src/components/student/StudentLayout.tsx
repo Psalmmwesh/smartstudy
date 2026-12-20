@@ -6,6 +6,8 @@ import { initials } from '../../lib/format'
 import Logo from '../Logo'
 import GlobalSearch from './GlobalSearch'
 import { Icon, type IconName } from './icons'
+import { ModuleProvider } from '../../context/ModuleContext'
+
 
 const navItems: { to: string; label: string; icon: IconName; end?: boolean }[] = [
   { to: '/app', label: 'Dashboard', icon: 'dashboard', end: true },
@@ -200,7 +202,10 @@ export default function StudentLayout() {
         </header>
 
         <main id="main" className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-8 sm:py-10">
+          <ModuleProvider>
           <Outlet />
+          </ModuleProvider>
+
         </main>
       </div>
     </div>

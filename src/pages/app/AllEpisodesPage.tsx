@@ -1,136 +1,48 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { useAuth } from '../../context/AuthContext'
+import { useActiveModule, moduleIsComplete } from '../../context/ModuleContext'
 import { useAsyncData } from '../../hooks/useAsyncData'
 import { formatMinutes, unitLabel } from '../../lib/format'
 import { progressMap } from '../../lib/progress'
 import { loadEnrolledLearning } from '../../lib/studentData'
+import ModuleSwitcher from '../../components/student/ModuleSwitcher'
 import EpisodeStatusBadge from '../../components/student/EpisodeStatusBadge'
-import { buttonStyles, EmptyState, ErrorPanel, PageHeader, Skeleton } from '../../components/ui'
+import { EmptyState, ErrorPanel, PageHeader, Skeleton } from '../../components/ui'
 
-type Filter = 'all' | 'new' | 'progress' | 'done'
-
-const filters: { id: Filter; label: string }[] = [
-  { id: 'all', label: 'All' },
-  { id: 'new', label: 'Not started' },
-  { id: 'progress', label: 'In progress' },
-  { id: 'done', label: 'Completed' },
-]
+type Filter = 'all' | 'new' | 'progress' | 'completed'
 
 export default function AllEpisodesPage() {
   const { user } = useAuth()
+  const module = useActiveModule()
+  const complete = moduleIsComplete(module.selection)
   const userId = user?.id ?? ''
   const { data, error, loading, reload } = useAsyncData(() => loadEnrolledLearning(userId), [userId])
   const [filter, setFilter] = useState<Filter>('all')
 
-  const groups = useMemo(() => {
-    if (!data) return []
-    const byEpisode = progressMap(data.progress)
+  const rows = useMemo(() => {
+    if (!data || !complete) return []
+    const unitMap = new Map(data.units.filter((u) => u.course_id === module.selection.courseId && u.year_of_study === module.selection.year && u.semester === module.selection.semester).map((u) => [u.id, u]))
+    const progress = progressMap(data.progress)
+    return data.episodes.filter((ep) => unitMap.has(ep.unit_id)).map((episode) => {
+      const unit = unitMap.get(episode.unit_id)!
+      const status = progress.get(episode.id)
+      return { episode, unit, status }
+    }).filter(({status}) => filter === 'all' || (filter === 'new' && !status) || (filter === 'progress' && status?.status === 'IN_PROGRESS') || (filter === 'completed' && status?.status === 'COMPLETED'))
+  }, [data, complete, module.selection, filter])
 
-    return data.units
-      .map((unit) => ({
-        unit,
-        episodes: data.episodes
-          .filter((episode) => episode.unit_id === unit.id)
-          .filter((episode) => {
-            const status = byEpisode.get(episode.id)?.status
-            if (filter === 'new') return !status
-            if (filter === 'progress') return status === 'IN_PROGRESS'
-            if (filter === 'done') return status === 'COMPLETED'
-            return true
-          })
-          .map((episode) => ({ episode, progress: byEpisode.get(episode.id) })),
-      }))
-      .filter((group) => group.episodes.length > 0)
-  }, [data, filter])
-
-  return (
-    <div>
-      <PageHeader
-        title="All episodes"
-        description="Every published episode in the units you are enrolled in, grouped by unit."
-      />
-
-      {error && <ErrorPanel message={error} onRetry={reload} />}
-
-      {loading && !data && (
-        <div className="space-y-4" aria-busy="true">
-          <Skeleton className="h-40" />
-          <Skeleton className="h-40" />
-        </div>
-      )}
-
-      {data && data.units.length === 0 && (
-        <EmptyState
-          title="No episodes yet"
-          action={
-            <Link to="/app/units" className={buttonStyles.primary}>
-              Browse units
-            </Link>
-          }
-        >
-          Enrol in a unit and its episodes will be listed here.
-        </EmptyState>
-      )}
-
-      {data && data.units.length > 0 && (
-        <>
-          <div className="mb-6 flex flex-wrap gap-2" role="group" aria-label="Filter episodes by status">
-            {filters.map((option) => (
-              <button
-                key={option.id}
-                type="button"
-                aria-pressed={filter === option.id}
-                onClick={() => setFilter(option.id)}
-                className={`rounded-lg border px-3.5 py-1.5 text-sm font-medium transition-colors ${
-                  filter === option.id
-                    ? 'border-electric bg-electric/10 text-ink'
-                    : 'border-line text-muted hover:text-ink'
-                }`}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
-
-          {groups.length === 0 ? (
-            <EmptyState title="No episodes in this view">Choose another status to see more episodes.</EmptyState>
-          ) : (
-            <div className="space-y-8">
-              {groups.map(({ unit, episodes }) => (
-                <section key={unit.id} aria-labelledby={`unit-${unit.id}`}>
-                  <h2 id={`unit-${unit.id}`} className="font-display text-xl font-bold tracking-tight">
-                    <Link to={`/app/units/${unit.id}`} className="hover:underline">
-                      {unitLabel(unit.code, unit.title)}
-                    </Link>
-                  </h2>
-                  <ul className="mt-3 divide-y divide-line rounded-2xl border border-line bg-charcoal">
-                    {episodes.map(({ episode, progress }) => (
-                      <li key={episode.id}>
-                        <Link
-                          to={`/app/units/${unit.id}/learn/${episode.id}`}
-                          className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 transition-colors hover:bg-raised/60"
-                        >
-                          <p className="min-w-0 font-semibold">
-                            <span className="mr-2 text-muted">{episode.position}.</span>
-                            {episode.title}
-                          </p>
-                          <div className="flex items-center gap-3">
-                            <EpisodeStatusBadge progress={progress} />
-                            {episode.duration_seconds ? (
-                              <span className="text-sm text-muted">{formatMinutes(episode.duration_seconds)}</span>
-                            ) : null}
-                          </div>
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              ))}
-            </div>
-          )}
-        </>
-      )}
-    </div>
-  )
+  return <div>
+    <PageHeader title="All episodes" description="Published episodes from units in your active module only." />
+    <ModuleSwitcher />
+    <div className="mb-5 flex flex-wrap gap-2">{(['all','new','progress','completed'] as Filter[]).map((value) => <button key={value} type="button" onClick={() => setFilter(value)} className={`rounded-full border px-4 py-2 text-sm ${filter===value?'border-electric bg-electric/10 text-ink':'border-line text-muted'}`}>{value==='all'?'All':value==='new'?'Not started':value==='progress'?'In progress':'Completed'}</button>)}</div>
+    {error && <ErrorPanel message={error} onRetry={reload} />}
+    {loading && !data && <div className="space-y-3"><Skeleton className="h-20"/><Skeleton className="h-20"/></div>}
+    {!complete && <EmptyState title="Select your module">Choose a university and course to view its episodes.</EmptyState>}
+    {complete && rows.length===0 && <EmptyState title="No episodes in this module">Published episodes from this module will appear here.</EmptyState>}
+    {rows.length>0 && <ul className="space-y-3">{rows.map(({episode,unit,status})=><li key={episode.id} className="flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-charcoal p-4">
+      <div className="min-w-0 flex-1"><p className="font-semibold">{episode.title}</p><p className="mt-1 text-sm text-muted">{unitLabel(unit.code,unit.title)} · {formatMinutes(episode.duration_seconds)}</p></div>
+      <EpisodeStatusBadge status={status?.status ?? 'NOT_STARTED'} />
+      <Link to={`/app/units/${unit.id}/learn/${episode.id}`} className="rounded-xl border border-line px-4 py-2 text-sm font-semibold hover:bg-raised">Open episode</Link>
+    </li>)}</ul>}
+  </div>
 }
