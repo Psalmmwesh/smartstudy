@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { useAsyncData } from '../../hooks/useAsyncData'
 import { useUnitEnrolments } from '../../hooks/useUnitEnrolments'
 import { useActiveModule, moduleIsComplete } from '../../context/ModuleContext'
@@ -26,7 +26,13 @@ export default function BrowseUnitsPage() {
     [key, complete],
   )
   const enrolments = useUnitEnrolments()
-  const units = useMemo(() => data ?? [], [data])
+  // Arrives from global search (?q=...). The text only narrows units that are already in the active module.
+  const [params] = useSearchParams()
+  const needle = (params.get('q') ?? '').trim().toLowerCase()
+  const units = useMemo(
+    () => (data ?? []).filter((unit) => !needle || `${unit.code} ${unit.title}`.toLowerCase().includes(needle)),
+    [data, needle],
+  )
 
   return <div>
     <PageHeader title="Browse units" description="Explore the units published for one university, course, year and semester module." />
@@ -35,7 +41,9 @@ export default function BrowseUnitsPage() {
     {error && <ErrorPanel message={error} onRetry={reload} />}
     {loading && !data && <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">{[0,1,2].map((n) => <Skeleton key={n} className="h-56" />)}</div>}
     {!complete && <EmptyState title="Select your module">Choose a university and course above to view its units.</EmptyState>}
-    {complete && data && units.length === 0 && <EmptyState title="No units in this module yet">There are no published units for this exact year and semester.</EmptyState>}
+    {complete && data && units.length === 0 && (needle
+      ? <EmptyState title="No units match your search">Nothing in this module matches &ldquo;{params.get('q')}&rdquo;. <Link to="/app/units" className="text-electric hover:underline">Show all units in this module</Link>.</EmptyState>
+      : <EmptyState title="No units in this module yet">There are no published units for this exact year and semester.</EmptyState>)}
     {complete && units.length > 0 && <>
       <p className="mb-4 text-sm text-muted">{units.length} units in this module</p>
       <ul className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">

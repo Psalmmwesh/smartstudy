@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useAdminActions } from '../../hooks/useAdminActions'
 import { useAsyncData } from '../../hooks/useAsyncData'
 import { ensure, unwrap } from '../../lib/db'
@@ -17,14 +17,22 @@ async function loadBuilder() {
   ])
   return {universities,courses,units}
 }
+/** A whole number inside the allowed range, as text, or '' when the value is missing or invalid. */
+function boundedParam(value: string | null, max: number): string {
+  const n = Number(value)
+  return Number.isInteger(n) && n >= 1 && n <= max ? String(n) : ''
+}
+
 export default function AdminUnitsPage() {
   const navigate=useNavigate()
+  // The catalogue launcher opens this page with ?university=&course=&year=&semester=.
+  const [params]=useSearchParams()
   const {data,error,loading,reload}=useAsyncData(loadBuilder,[])
   const actions=useAdminActions()
-  const [universityId,setUniversityId]=useState('')
-  const [courseId,setCourseId]=useState('')
-  const [year,setYear]=useState('')
-  const [semester,setSemester]=useState('')
+  const [universityId,setUniversityId]=useState(params.get('university')??'')
+  const [courseId,setCourseId]=useState(params.get('course')??'')
+  const [year,setYear]=useState(boundedParam(params.get('year'),4))
+  const [semester,setSemester]=useState(boundedParam(params.get('semester'),2))
   const [query,setQuery]=useState('')
   const [creating,setCreating]=useState(false)
   const courses=useMemo(()=>(data?.courses??[]).filter(c=>c.university_id===universityId),[data,universityId])

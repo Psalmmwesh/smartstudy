@@ -2,7 +2,7 @@
 
 > Living handover document for future developers and AI assistants. Read before proposing or making changes.
 >
-> **Last checked against GitHub `main`: 20 December 2026.** This document can become stale. Always verify the live repository and database before relying on it.
+> **Last checked against GitHub `main`: 21 December 2026 (see section 15).** This document can become stale. Always verify the live repository and database before relying on it.
 
 ## 1. Project overview
 
@@ -441,4 +441,35 @@ It contains an initial set of 16 files, including:
 - No application source has been pushed to Git.
 - Only this `SMARTSTUDY_CONTEXT.md` update is permitted in Git under the owner's standing instruction.
 - Do not describe the feature as complete or production-ready until the final bundle is corrected, integrated, built, and tested against cross-university/course/year/semester cases.
+
+
+## 15. Module isolation gaps closed (21 December 2026)
+
+**Status: implemented in a local working copy of `main` (commit `a9e77e0`); type-checked and production-built; not browser-tested, not run against the live database, not pushed.** Per the owner's standing rule, no application code is pushed to Git; only this file is. This section supersedes the status lines in section 14. The owner confirmed in chat that Migrations 003, 004 and 005 are applied and that the hierarchy, Student Module Switcher and Admin Unit Builder are verified. **No SQL migration was created or changed for this work.**
+
+### What changed
+
+1. **Admin Catalogue launcher.** `AdminModuleLauncher` was not imported or rendered anywhere. It is now rendered directly below `<PageHeader />` in `AdminCatalogPage.tsx`. Its link now carries `?university=&course=&year=&semester=`, and `AdminUnitsPage.tsx` seeds its four selectors from those parameters (years limited to 1-4, semesters to 1-2). A university/course pair that does not match leaves the builder in its "select a module" state. The launcher also shows an error instead of failing silently when the lists cannot be loaded.
+2. **Past papers and revision materials.** Both pages use `ModuleDocumentHub`. Documents are now filtered in the database query (`units!inner` plus `units.course_id`, `units.year_of_study`, `units.semester`), so other modules' documents no longer reach the browser, and every row is re-checked client-side. A unit dropdown lists only the published units of the active module and resets when the module changes. The hub had lost PDF preview, bookmarks and tag badges (they existed only in the older `DocumentHub`); they are restored. It also honours `?q=` for links from global search.
+3. **Global search.** `GlobalSearch.tsx` searches units, episodes and documents through the active module's course, year and semester only, and always shows a "Searching" badge with university, course, year and semester. With no usable module it searches nothing and says why. There is deliberately no "search everything" switch. Results clear when the module changes. Document results open the matching Past Papers or Revision page with the title pre-filled.
+4. **Provider placement bug.** `ModuleProvider` wrapped only the page outlet, but `GlobalSearch` sits in the top bar outside it, so search could not read the active module. `StudentLayout.tsx` now wraps the whole layout.
+5. **Browse Units** now narrows by `?q=` (from search), still only within the active module.
+
+PostgREST relationship hints were left alone: all six `courses!units_course_id_fkey` occurrences (`UnitsPreview`, `studentData`, `BrowseUnitsPage`, `UnitDetailPage`, `UnitLearningPage`, `database.ts`) are unchanged. The new queries embed only `units`, which has one relationship from `episodes` and from `revision_documents`, so they cannot raise `PGRST201`.
+
+Files changed: `AdminModuleLauncher.tsx`, `AdminCatalogPage.tsx`, `AdminUnitsPage.tsx`, `GlobalSearch.tsx`, `ModuleDocumentHub.tsx`, `StudentLayout.tsx`, `BrowseUnitsPage.tsx`.
+
+### Verification actually run
+
+- `npx tsc --noEmit` clean before and after the change.
+- `npm run build` succeeded with temporary dummy environment values (deleted afterwards); only the existing chunk-size warning appeared.
+- Embedded-filter syntax (`!inner` with `.eq('units.column', value)`) was checked against the current supabase-js documentation.
+- **Not run:** browser tests, live Supabase queries, anonymous/student/admin API tests, cross-module leak tests with real data.
+
+### Remaining risks and cautions
+
+- **Module isolation is query-level, not a database boundary.** The original schema's RLS policies (the live policies were not re-queried) let any signed-in student read every published unit, episode and document, so a student calling the API directly can probably see other modules' published content. If the owner wants this enforced, it needs a new, separately reviewed migration (for example RLS tied to the student's enrolment or profile module). None was written.
+- `src/components/student/DocumentHub.tsx` is no longer routed but still loads documents without module scoping. Delete it so it cannot be reused by mistake.
+- The module selection lives in `sessionStorage`, which is per tab and untrusted. It affects what is shown, never what is permitted.
+- The AI Examiner plan in section 12 is unchanged. `supabase/functions` now exists in the repository, so its note about no server functions is out of date.
 

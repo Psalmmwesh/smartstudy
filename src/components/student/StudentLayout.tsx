@@ -74,7 +74,7 @@ function SidebarContent({ onLogout }: { onLogout: () => void }) {
   )
 }
 
-export default function StudentLayout() {
+function StudentShell() {
   const { profile, signOut } = useAuth()
   const { theme, toggleTheme } = useTheme()
   const location = useLocation()
@@ -202,12 +202,18 @@ export default function StudentLayout() {
         </header>
 
         <main id="main" className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-8 sm:py-10">
-          <ModuleProvider>
           <Outlet />
-          </ModuleProvider>
-
         </main>
       </div>
     </div>
+  )
+}
+
+/** The active-module selection must be available to the top bar (global search) as well as the pages. */
+export default function StudentLayout() {
+  return (
+    <ModuleProvider>
+      <StudentShell />
+    </ModuleProvider>
   )
 }

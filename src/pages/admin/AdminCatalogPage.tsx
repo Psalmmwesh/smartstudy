@@ -5,6 +5,7 @@ import { useAsyncData } from '../../hooks/useAsyncData'
 import { ensure, unwrap } from '../../lib/db'
 import { supabase } from '../../lib/supabase'
 import Modal from '../../components/Modal'
+import AdminModuleLauncher from '../../components/admin/AdminModuleLauncher'
 import { Icon } from '../../components/student/icons'
 import {
   Alert,
@@ -203,12 +204,9 @@ export default function AdminCatalogPage() {
   const shownCourses = (data?.courses ?? []).filter((item) => !universityFilter || item.university_id === universityFilter)
 
   return (
-    
-         <div>
+    <div>
       <PageHeader
         title="Universities and courses"
-
-        
         description="Add institutions and programmes, and switch them on or off. Students only see active universities and published courses."
         actions={
           <Button onClick={() => (tab === 'universities' ? openUniversity() : openCourse())}>
@@ -217,6 +215,8 @@ export default function AdminCatalogPage() {
           </Button>
         }
       />
+
+      <AdminModuleLauncher />
 
       <div className="mb-6 flex flex-wrap gap-2" role="tablist" aria-label="Catalogue">
         {(['universities', 'courses'] as const).map((id) => (
