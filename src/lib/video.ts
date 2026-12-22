@@ -1,13 +1,15 @@
 export type VideoSource =
   | { kind: 'youtube'; videoId: string }
   | { kind: 'file'; url: string }
+  | { kind: 'storage'; path: string }
   | { kind: 'iframe'; url: string }
   | { kind: 'unsupported' }
 
 export type VideoResourceInput = {
-  source_type: 'YOUTUBE' | 'EXTERNAL_URL'
+  source_type: 'YOUTUBE' | 'EXTERNAL_URL' | 'MP4_STORAGE'
   youtube_video_id: string | null
   external_url: string | null
+  storage_path?: string | null
 }
 
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/
@@ -62,10 +64,15 @@ function embeddableUrl(raw: string): string | null {
 /**
  * Decides how a video_resources row is played:
  * - unlisted YouTube (by stored ID or any YouTube link) -> YouTube IFrame API on youtube-nocookie.com
+ * - uploaded MP4 in the private episode-videos bucket -> native <video> with a short-lived signed URL
  * - direct video file (.mp4, .webm ...) -> native <video>
  * - any other https page (Vimeo, Drive preview, Bunny ...) -> iframe embed
  */
 export function resolveVideoSource(resource: VideoResourceInput): VideoSource {
+  if (resource.source_type === 'MP4_STORAGE') {
+    return resource.storage_path ? { kind: 'storage', path: resource.storage_path } : { kind: 'unsupported' }
+  }
+
   if (resource.youtube_video_id && YOUTUBE_ID.test(resource.youtube_video_id)) {
     return { kind: 'youtube', videoId: resource.youtube_video_id }
   }

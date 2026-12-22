@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { signedVideoUrl } from '../../lib/storage'
 import type { VideoSource } from '../../lib/video'
 import { loadYouTubeApi, YT_STATE, type YouTubePlayer } from '../../lib/youtube'
 import { Icon } from './icons'
@@ -35,6 +36,9 @@ export default function VideoPlayer(props: Props) {
   const [rate, setRate] = useState(1)
   const [fullscreen, setFullscreen] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [signedUrl, setSignedUrl] = useState<string | null>(null)
+  const resumeAfterRefresh = useRef<number | null>(null)
+  const refreshedOnce = useRef(false)
 
   const durationOf = (reported: number) =>
     Number.isFinite(reported) && reported > 0 ? reported : (latest.current.fallbackDuration ?? 0)
@@ -122,6 +126,40 @@ export default function VideoPlayer(props: Props) {
     }
   }, [youtubeId])
 
+  // Uploaded MP4s live in a private bucket: ask for a short-lived signed URL (about 10 minutes).
+  const storagePath = source.kind === 'storage' ? source.path : null
+  useEffect(() => {
+    if (!storagePath) return
+    let cancelled = false
+    refreshedOnce.current = false
+    signedVideoUrl(storagePath)
+      .then((url) => {
+        if (!cancelled) setSignedUrl(url)
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) setLoadError(cause instanceof Error ? cause.message : 'This video could not be loaded.')
+      })
+    return () => {
+      cancelled = true
+      setSignedUrl(null)
+    }
+  }, [storagePath])
+
+  /** The signed URL can expire while a video is paused. Fetch a fresh one once and resume in place. */
+  async function refreshSignedUrl(position: number) {
+    if (!storagePath || refreshedOnce.current) {
+      setLoadError('This video file could not be loaded.')
+      return
+    }
+    refreshedOnce.current = true
+    try {
+      resumeAfterRefresh.current = position
+      setSignedUrl(await signedVideoUrl(storagePath))
+    } catch (cause) {
+      setLoadError(cause instanceof Error ? cause.message : 'This video could not be loaded.')
+    }
+  }
+
   useEffect(() => {
     const onChange = () => setFullscreen(document.fullscreenElement === frameRef.current)
     document.addEventListener('fullscreenchange', onChange)
@@ -146,17 +184,20 @@ export default function VideoPlayer(props: Props) {
     }
   }
 
-  const controllable = source.kind === 'youtube' || source.kind === 'file'
+  const fileUrl = source.kind === 'file' ? source.url : source.kind === 'storage' ? signedUrl : null
+  const controllable = source.kind === 'youtube' || source.kind === 'file' || source.kind === 'storage'
 
   return (
     <div>
       <div ref={frameRef} className="relative aspect-video w-full overflow-hidden rounded-2xl bg-black">
         {source.kind === 'youtube' && <div ref={youtubeHostRef} className="absolute inset-0" />}
 
-        {source.kind === 'file' && (
+        {fileUrl && (
           <video
             ref={videoRef}
-            src={source.url}
+            src={fileUrl}
+            controlsList={source.kind === 'storage' ? 'nodownload' : undefined}
+            onContextMenu={source.kind === 'storage' ? (event) => event.preventDefault() : undefined}
             title={title}
             controls
             playsInline
@@ -165,7 +206,8 @@ export default function VideoPlayer(props: Props) {
             onLoadedMetadata={(event) => {
               const video = event.currentTarget
               video.playbackRate = rateRef.current
-              const resumeAt = latest.current.startAt
+              const resumeAt = resumeAfterRefresh.current ?? latest.current.startAt
+              resumeAfterRefresh.current = null
               if (resumeAt > 0 && resumeAt < video.duration - 3) video.currentTime = resumeAt
             }}
             onPlay={() => latest.current.onPlay()}
@@ -178,8 +220,18 @@ export default function VideoPlayer(props: Props) {
               latest.current.onPause(video.currentTime, durationOf(video.duration))
             }}
             onEnded={(event) => latest.current.onEnded(durationOf(event.currentTarget.duration))}
-            onError={() => setLoadError('This video file could not be loaded.')}
+            onError={(event) =>
+              source.kind === 'storage'
+                ? void refreshSignedUrl(event.currentTarget.currentTime)
+                : setLoadError('This video file could not be loaded.')
+            }
           />
+        )}
+
+        {source.kind === 'storage' && !signedUrl && !loadError && (
+          <div className="absolute inset-0 grid place-items-center text-sm text-white/70" role="status">
+            Loading video
+          </div>
         )}
 
         {source.kind === 'iframe' && (

@@ -12,9 +12,10 @@ import VideoPlayer from './VideoPlayer'
 export type VideoItem = {
   id: string
   title: string
-  source_type: 'YOUTUBE' | 'EXTERNAL_URL'
+  source_type: 'YOUTUBE' | 'EXTERNAL_URL' | 'MP4_STORAGE'
   youtube_video_id: string | null
   external_url: string | null
+  storage_path: string | null
   position: number
 }
 

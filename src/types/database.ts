@@ -22,7 +22,7 @@ type TableDef<R, Optional extends keyof R, Rel extends Relationship[] = []> = {
 export type UserRole = 'STUDENT' | 'ADMIN'
 export type EnrolmentStatus = 'ACTIVE' | 'COMPLETED' | 'DROPPED'
 export type ProgressStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED'
-export type VideoSourceType = 'YOUTUBE' | 'EXTERNAL_URL'
+export type VideoSourceType = 'YOUTUBE' | 'EXTERNAL_URL' | 'MP4_STORAGE'
 export type DocType = 'REVISION_NOTES' | 'PAST_PAPER'
 export type DocBucket = 'revision-docs' | 'past-papers'
 export type DocTag = 'SUPPLEMENTARY' | 'SPECIAL' | 'MODEL_ANSWER'
@@ -89,6 +89,8 @@ export type VideoResourceRow = {
   source_type: VideoSourceType
   youtube_video_id: string | null
   external_url: string | null
+  /** Object path in the private episode-videos bucket. Required when source_type is MP4_STORAGE. */
+  storage_path: string | null
   is_unlisted: boolean
   /** Generated column: never sent on insert or update. */
   embed_url: string | null
@@ -491,6 +493,7 @@ export type Database = {
           | 'source_type'
           | 'youtube_video_id'
           | 'external_url'
+          | 'storage_path'
           | 'is_unlisted'
           | 'thumbnail_path'
           | 'duration_seconds'
@@ -506,6 +509,7 @@ export type Database = {
               | 'source_type'
               | 'youtube_video_id'
               | 'external_url'
+              | 'storage_path'
               | 'is_unlisted'
               | 'thumbnail_path'
               | 'duration_seconds'

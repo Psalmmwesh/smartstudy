@@ -145,7 +145,7 @@ Catalogue hierarchy: universities → courses → units → episodes → video r
 - `revision_documents` stores unit/uploader, title/description, document type, Storage bucket/path, file size, exam year, publication status, and timestamps.
 - Document types: `REVISION_NOTES` and `PAST_PAPER`.
 - Private PDF buckets: `revision-docs` and `past-papers` (10 MB limit in supplied schema); public `thumbnails` bucket for images.
-- Videos are external YouTube IDs or HTTPS URLs; video files are not stored in Supabase.
+- Videos are unlisted YouTube IDs, HTTPS URLs, or MP4 files (up to 50 MB) uploaded to the private `episode-videos` bucket (Phase 7, section 18).
 - Supplied SQL enables RLS and defines published-catalogue, admin, and owner policies.
 - Helpers/triggers include `public.is_admin()`, updated-at triggers, a new-user profile trigger, and a role-escalation guard.
 - `admin_logs` is described as append-only for API users.
@@ -563,3 +563,31 @@ New "Attempts and reviews" tab on `/admin/ai-examiner`: choose an exam, review `
 - Free Gemini tier may use submitted content to improve Google's products. Student answers go to Gemini too.
 - Edge Function limits (Free: 150 s, 256 MB) may stop very long exams; the attempt then shows MARKING_FAILED and a retry resumes.
 - Module isolation in the hub is a query filter; enrolment is enforced in the database, the active module is not.
+
+## 18. Direct MP4 episode video upload, Phase 7 (23 December 2026)
+
+Admins can attach an MP4 to an episode alongside the existing YouTube and External URL sources. This section is the design as delivered. It is **not applied or deployed** until the owner approves.
+
+### Database: `supabase/migrations/008_episode_video_storage.sql` (additive, re-runnable)
+- Private bucket `episode-videos`, `file_size_limit = 52428800`, `allowed_mime_types = {video/mp4}`. The project's global Storage upload limit must also allow 50 MB.
+- `video_resources.source_type` now allows `YOUTUBE`, `EXTERNAL_URL`, `MP4_STORAGE`. New nullable `storage_path`; `MP4_STORAGE` requires it (and no YouTube ID or URL), the other types require it to be null. A unique partial index stops two rows sharing one file.
+- `embed_url` is a generated column, so it is NULL for MP4 rows. The app does not read it for uploads.
+- Storage RLS (policy names `smartstudy episode video ...`): only `is_admin()` can insert, update or delete in the bucket. Select is allowed for admins, or for signed-in users whose profile has `is_suspended = false` and only for objects named by a **published** video resource in a **published** episode in a **published** unit. Enrolment is deliberately not required (per the Phase 7 brief).
+- **Conflict with the old `006_episode_video_storage.sql`** (bucket `lesson-videos`, source type `STORAGE`, enrolment-gated read). The app never used it. 008 drops its constraints and policies, and stops with an error if any row has `source_type = 'STORAGE'`. Do not apply the old file; rename or delete it. An existing empty `lesson-videos` bucket can only be removed in the dashboard. The applied AI Examiner migration also carries number 006 and is not in the repo.
+
+### Edge Function: `admin-video-upload` (`verify_jwt = false` in `supabase/config.toml`)
+Imports `jsr:@supabase/supabase-js@2`. Checks the `Origin` against `SMARTSTUDY_ALLOWED_ORIGINS`, verifies the bearer token with `adminClient.auth.getUser`, then requires `role = 'ADMIN'` and `is_suspended = false`. Accepts only paths shaped `<episode uuid>/<timestamp>-<slug>.mp4`.
+- `validate`: reads the size from Storage metadata (max 50 MB) and the first 64 bytes by range request, and requires an ISO Base Media `ftyp` box. An invalid object is deleted from storage, an `admin_logs` entry "Rejected video upload" is written, and the request fails (413 or 415).
+- `remove`: deletes an unused file; refuses with 409 when a `video_resources` row still uses it.
+
+### Frontend
+- `AdminMp4Upload.tsx` (new): picks `.mp4` / `video/mp4` up to 50 MB, uploads to Storage with a progress bar (XHR, since supabase-js `upload()` has no progress events; Storage RLS still enforces admin-only), calls `validate`, returns the path.
+- `EpisodeManager.tsx`: add and edit a video with YouTube, External URL or Upload MP4. A failed insert or update removes the new file; replacing or deleting a video removes the old file. `admin_logs` actions: `Uploaded video`, `Replaced video file`, `Deleted uploaded video`.
+- `lib/storage.ts`: `signedVideoUrl` (10 minutes), `uploadEpisodeVideo`, `callVideoFunction`, client validation. `lib/video.ts` resolves `MP4_STORAGE` to `{ kind: 'storage' }`.
+- `VideoPlayer.tsx`: fetches a signed URL and plays it in `<video controls playsInline preload="metadata" controlsList="nodownload">`. If the URL expires while paused, it fetches one fresh URL and resumes in place. Progress (`last_position_seconds`, `progress_percent`) uses the same callbacks as the other sources. `nodownload` and the disabled context menu only discourage saving; a signed URL can still be copied while valid.
+
+### Deploy order (owner approval needed for each step)
+1. Run 008 in the SQL Editor. 2. `supabase functions deploy admin-video-upload --no-verify-jwt`. 3. Push the frontend.
+
+### Verification actually run
+`npx tsc --noEmit` clean; `npm run build` passed with dummy env values (deleted afterwards); `deno check` on the function passed **only with `jsr:` swapped for npm**. Migration 008 ran twice on scratch Postgres 16 (fresh, and after the old 006 video file) with 18 policy and constraint checks passing, and its STORAGE-row guard was triggered. **Not run:** real Supabase Storage upload, signed-URL playback, the Edge Function against a live project, any browser test, ESLint (not installed here). The scratch Storage tables are stubs, so storage RLS was tested against stub tables, not Supabase's real storage schema.

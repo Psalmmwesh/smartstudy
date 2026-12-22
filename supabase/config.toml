@@ -6,3 +6,6 @@ verify_jwt = false
 
 [functions.ai-marker]
 verify_jwt = false
+
+[functions.admin-video-upload]
+verify_jwt = false

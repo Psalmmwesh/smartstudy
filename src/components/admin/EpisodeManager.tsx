@@ -3,12 +3,13 @@ import { useAdminActions } from '../../hooks/useAdminActions'
 import { useAsyncData } from '../../hooks/useAsyncData'
 import { ensure, unwrap } from '../../lib/db'
 import { formatClock, parseClock } from '../../lib/format'
-import { thumbnailUrl } from '../../lib/storage'
+import { callVideoFunction, thumbnailUrl } from '../../lib/storage'
 import { supabase } from '../../lib/supabase'
 import { parseVideoInput } from '../../lib/videoInput'
 import Modal from '../Modal'
 import { Icon } from '../student/icons'
 import { Alert, Badge, Button, ConfirmButton, EmptyState, ErrorPanel, Skeleton, TextAreaField, TextField, Toggle } from '../ui'
+import AdminMp4Upload, { type UploadedMp4 } from './AdminMp4Upload'
 import ImageUploadField, { deleteThumbnail } from './ImageUploadField'
 
 async function loadEpisodes(unitId: string) {
@@ -16,7 +17,7 @@ async function loadEpisodes(unitId: string) {
     await supabase
       .from('episodes')
       .select(
-        'id, title, description, position, duration_seconds, is_published, thumbnail_path, video_resources(id, title, source_type, youtube_video_id, external_url, is_unlisted, position, is_published)',
+        'id, title, description, position, duration_seconds, is_published, thumbnail_path, video_resources(id, title, source_type, youtube_video_id, external_url, storage_path, is_unlisted, position, is_published)',
       )
       .eq('unit_id', unitId)
       .order('position')
@@ -35,7 +36,130 @@ type EpisodeDraft = {
   thumbnail: string | null
 }
 
-type VideoDraft = { title: string; source: string; unlisted: boolean; published: boolean }
+type VideoMode = 'YOUTUBE' | 'EXTERNAL_URL' | 'MP4_STORAGE'
+
+type VideoDraft = {
+  /** Set while editing an existing video resource. */
+  id: string | null
+  title: string
+  mode: VideoMode
+  source: string
+  upload: UploadedMp4 | null
+  unlisted: boolean
+  published: boolean
+}
+
+type VideoItem = EpisodeItem['video_resources'][number]
+
+const MODE_LABELS: Record<VideoMode, string> = {
+  YOUTUBE: 'YouTube',
+  EXTERNAL_URL: 'External URL',
+  MP4_STORAGE: 'Upload MP4',
+}
+
+const emptyVideoDraft = (): VideoDraft => ({
+  id: null,
+  title: '',
+  mode: 'YOUTUBE',
+  source: '',
+  upload: null,
+  unlisted: true,
+  published: true,
+})
+
+function draftFromVideo(video: VideoItem): VideoDraft {
+  return {
+    id: video.id,
+    title: video.title,
+    mode: video.source_type,
+    source: video.source_type === 'YOUTUBE' ? (video.youtube_video_id ?? '') : (video.external_url ?? ''),
+    upload:
+      video.source_type === 'MP4_STORAGE' && video.storage_path
+        ? { path: video.storage_path, name: 'Uploaded video', size: 0 }
+        : null,
+    unlisted: video.is_unlisted,
+    published: video.is_published,
+  }
+}
+
+/** Best-effort removal of a storage file that no video resource uses. */
+async function discardUpload(path: string | null | undefined) {
+  if (!path) return
+  try {
+    await callVideoFunction('remove', path)
+  } catch {
+    // The file is private and unused; an admin can remove it from Storage if this fails.
+  }
+}
+
+type VideoFieldsProps = {
+  episodeId: string
+  draft: VideoDraft
+  errors: Record<string, string>
+  disabled: boolean
+  /** The file already saved on the video being edited; never deleted by this form. */
+  keepPath?: string | null
+  onChange: (draft: VideoDraft) => void
+}
+
+function VideoFields({ episodeId, draft, errors, disabled, keepPath, onChange }: VideoFieldsProps) {
+  async function switchMode(mode: VideoMode) {
+    if (mode === draft.mode) return
+    const leaving = draft.upload
+    onChange({ ...draft, mode, source: '', upload: null })
+    if (leaving && leaving.path !== keepPath) await discardUpload(leaving.path)
+  }
+
+  return (
+    <div className="space-y-3">
+      <TextField label="Name" placeholder="Part 1" value={draft.title} error={errors.title} onChange={(event) => onChange({ ...draft, title: event.target.value })} />
+
+      <fieldset>
+        <legend className="mb-1.5 text-sm font-medium">Video source</legend>
+        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Video source">
+          {(Object.keys(MODE_LABELS) as VideoMode[]).map((mode) => (
+            <Button
+              key={mode}
+              variant={draft.mode === mode ? 'primary' : 'secondary'}
+              className="!px-3 !py-1.5"
+              role="radio"
+              aria-checked={draft.mode === mode}
+              disabled={disabled}
+              onClick={() => void switchMode(mode)}
+            >
+              {MODE_LABELS[mode]}
+            </Button>
+          ))}
+        </div>
+      </fieldset>
+
+      {draft.mode === 'MP4_STORAGE' ? (
+        <div>
+          <AdminMp4Upload episodeId={episodeId} value={draft.upload} onChange={(upload) => onChange({ ...draft, upload })} disabled={disabled} keepPath={keepPath} />
+          {errors.source && <p className="mt-1.5 text-sm text-red-400">{errors.source}</p>}
+        </div>
+      ) : (
+        <TextField
+          label={draft.mode === 'YOUTUBE' ? 'YouTube ID or link' : 'Video link'}
+          placeholder={draft.mode === 'YOUTUBE' ? 'dQw4w9WgXcQ or https://youtu.be/...' : 'https://...'}
+          value={draft.source}
+          error={errors.source}
+          hint={
+            draft.mode === 'YOUTUBE'
+              ? 'Unlisted YouTube videos work best.'
+              : 'Other https links open in an embedded player.'
+          }
+          onChange={(event) => onChange({ ...draft, source: event.target.value })}
+        />
+      )}
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        {draft.mode === 'YOUTUBE' && <Toggle label="Unlisted on YouTube" checked={draft.unlisted} onChange={(unlisted) => onChange({ ...draft, unlisted })} />}
+        <Toggle label="Published" checked={draft.published} onChange={(published) => onChange({ ...draft, published })} />
+      </div>
+    </div>
+  )
+}
 
 export default function EpisodeManager({ unitId, unitLabel }: { unitId: string; unitLabel: string }) {
   const { data, error, loading, reload } = useAsyncData(() => loadEpisodes(unitId), [unitId])
@@ -44,8 +168,10 @@ export default function EpisodeManager({ unitId, unitLabel }: { unitId: string; 
   const [draft, setDraft] = useState<EpisodeDraft | null>(null)
   const [draftErrors, setDraftErrors] = useState<Record<string, string>>({})
   const [openId, setOpenId] = useState<string | null>(null)
-  const [videoDraft, setVideoDraft] = useState<VideoDraft>({ title: '', source: '', unlisted: true, published: true })
+  const [videoDraft, setVideoDraft] = useState<VideoDraft>(emptyVideoDraft)
   const [videoErrors, setVideoErrors] = useState<Record<string, string>>({})
+  const [editing, setEditing] = useState<{ episode: EpisodeItem; video: VideoItem; draft: VideoDraft } | null>(null)
+  const [editErrors, setEditErrors] = useState<Record<string, string>>({})
 
   const episodes = data ?? []
 
@@ -184,50 +310,138 @@ export default function EpisodeManager({ unitId, unitLabel }: { unitId: string; 
     if (done !== null) reload()
   }
 
+  /** Validates a draft and turns it into the columns saved on video_resources. */
+  function videoColumns(draft: VideoDraft) {
+    const found: Record<string, string> = {}
+    if (!draft.title.trim()) found.title = 'Name this video, for example "Part 1".'
+
+    let columns: {
+      source_type: VideoMode
+      youtube_video_id: string | null
+      external_url: string | null
+      storage_path: string | null
+      is_unlisted: boolean
+    } | null = null
+
+    if (draft.mode === 'MP4_STORAGE') {
+      if (!draft.upload) found.source = 'Choose an MP4 file to upload.'
+      else {
+        columns = {
+          source_type: 'MP4_STORAGE',
+          youtube_video_id: null,
+          external_url: null,
+          storage_path: draft.upload.path,
+          is_unlisted: false,
+        }
+      }
+    } else {
+      const parsed = parseVideoInput(draft.source)
+      if (!parsed.ok) found.source = parsed.message
+      else if (draft.mode === 'YOUTUBE' && parsed.source_type !== 'YOUTUBE') {
+        found.source = 'That is not a YouTube ID or link. Use the External URL option for other links.'
+      } else if (draft.mode === 'EXTERNAL_URL' && parsed.source_type !== 'EXTERNAL_URL') {
+        found.source = 'That is a YouTube link. Use the YouTube option for it.'
+      } else {
+        columns = {
+          source_type: parsed.source_type,
+          youtube_video_id: parsed.youtube_video_id,
+          external_url: parsed.external_url,
+          storage_path: null,
+          is_unlisted: parsed.source_type === 'YOUTUBE' ? draft.unlisted : false,
+        }
+      }
+    }
+    return { found, columns }
+  }
+
   async function addVideo(event: FormEvent, episode: EpisodeItem) {
     event.preventDefault()
-    const found: Record<string, string> = {}
-    const parsed = parseVideoInput(videoDraft.source)
-    if (!videoDraft.title.trim()) found.title = 'Name this video, for example "Part 1".'
-    if (!parsed.ok) found.source = parsed.message
+    const { found, columns } = videoColumns(videoDraft)
     setVideoErrors(found)
-    if (Object.keys(found).length > 0 || !parsed.ok) return
+    if (Object.keys(found).length > 0 || !columns) return
 
     const nextPosition = episode.video_resources.reduce((max, item) => Math.max(max, item.position), 0) + 1
     const title = videoDraft.title.trim()
+    const upload = videoDraft.upload
     const done = await actions.run(
       async () => {
         const result = await supabase
           .from('video_resources')
-          .insert({
-            episode_id: episode.id,
-            title,
-            source_type: parsed.source_type,
-            youtube_video_id: parsed.youtube_video_id,
-            external_url: parsed.external_url,
-            is_unlisted: parsed.source_type === 'YOUTUBE' ? videoDraft.unlisted : false,
-            position: nextPosition,
-            is_published: videoDraft.published,
-          })
+          .insert({ ...columns, episode_id: episode.id, title, position: nextPosition, is_published: videoDraft.published })
           .select('id')
           .single()
+        if (result.error) {
+          // The row was not saved, so the uploaded file would be orphaned.
+          await discardUpload(upload?.path)
+        }
         ensure(result)
         return result.data!.id
       },
-      (id) => ({
-        action: 'Added video',
-        entityType: 'video_resource',
-        entityId: id,
-        details: { label: `${unitLabel}: ${episode.title}, ${title}` },
-      }),
+      (id) =>
+        columns.source_type === 'MP4_STORAGE'
+          ? {
+              action: 'Uploaded video',
+              entityType: 'video_resource',
+              entityId: id,
+              details: { label: `${unitLabel}: ${episode.title}, ${title}`, storage_path: columns.storage_path, size_bytes: upload?.size ?? null },
+            }
+          : {
+              action: 'Added video',
+              entityType: 'video_resource',
+              entityId: id,
+              details: { label: `${unitLabel}: ${episode.title}, ${title}` },
+            },
     )
     if (done) {
-      setVideoDraft({ title: '', source: '', unlisted: true, published: true })
+      setVideoDraft(emptyVideoDraft())
       reload()
     }
   }
 
-  async function toggleVideo(episode: EpisodeItem, video: EpisodeItem['video_resources'][number]) {
+  async function saveVideoEdit(event: FormEvent) {
+    event.preventDefault()
+    if (!editing) return
+    const { episode, video, draft } = editing
+    const { found, columns } = videoColumns(draft)
+    setEditErrors(found)
+    if (Object.keys(found).length > 0 || !columns) return
+
+    const title = draft.title.trim()
+    // The new upload (if any) must not be deleted when the source is unchanged.
+    const keepsFile = columns.storage_path !== null && columns.storage_path === video.storage_path
+    const newUpload = draft.upload && !keepsFile ? draft.upload.path : null
+    const done = await actions.run(
+      async () => {
+        const result = await supabase
+          .from('video_resources')
+          .update({ ...columns, title, is_published: draft.published })
+          .eq('id', video.id)
+        if (result.error) await discardUpload(newUpload)
+        ensure(result)
+        return video.id
+      },
+      (id) => ({
+        action: newUpload ? 'Replaced video file' : 'Updated video',
+        entityType: 'video_resource',
+        entityId: id,
+        details: { label: `${unitLabel}: ${episode.title}, ${title}`, storage_path: columns.storage_path },
+      }),
+    )
+    if (done) {
+      // The row now points elsewhere, so the previous stored file is unused.
+      if (video.storage_path && video.storage_path !== columns.storage_path) await discardUpload(video.storage_path)
+      setEditing(null)
+      reload()
+    }
+  }
+
+  async function closeVideoEdit() {
+    const pending = editing?.draft.upload
+    if (pending && pending.path !== editing?.video.storage_path) await discardUpload(pending.path)
+    setEditing(null)
+  }
+
+  async function toggleVideo(episode: EpisodeItem, video: VideoItem) {
     const next = !video.is_published
     const done = await actions.run(
       async () => ensure(await supabase.from('video_resources').update({ is_published: next }).eq('id', video.id)),
@@ -241,17 +455,20 @@ export default function EpisodeManager({ unitId, unitLabel }: { unitId: string; 
     if (done !== null) reload()
   }
 
-  async function removeVideo(episode: EpisodeItem, video: EpisodeItem['video_resources'][number]) {
+  async function removeVideo(episode: EpisodeItem, video: VideoItem) {
     const done = await actions.run(
       async () => ensure(await supabase.from('video_resources').delete().eq('id', video.id)),
       () => ({
-        action: 'Deleted video',
+        action: video.source_type === 'MP4_STORAGE' ? 'Deleted uploaded video' : 'Deleted video',
         entityType: 'video_resource',
         entityId: video.id,
-        details: { label: `${unitLabel}: ${episode.title}, ${video.title}` },
+        details: { label: `${unitLabel}: ${episode.title}, ${video.title}`, storage_path: video.storage_path },
       }),
     )
-    if (done !== null) reload()
+    if (done !== null) {
+      await discardUpload(video.storage_path)
+      reload()
+    }
   }
 
   return (
@@ -346,7 +563,7 @@ export default function EpisodeManager({ unitId, unitLabel }: { unitId: string; 
                   {open && (
                     <div className="border-t border-line p-4">
                       {episode.video_resources.length === 0 ? (
-                        <p className="text-sm text-muted">No videos yet. Add an unlisted YouTube video or an external link below.</p>
+                        <p className="text-sm text-muted">No videos yet. Add a YouTube video, an external link or an MP4 upload below.</p>
                       ) : (
                         <ul className="mb-4 divide-y divide-line">
                           {episode.video_resources.map((video) => (
@@ -356,12 +573,26 @@ export default function EpisodeManager({ unitId, unitLabel }: { unitId: string; 
                                 <p className="truncate text-xs text-muted">
                                   {video.source_type === 'YOUTUBE'
                                     ? `YouTube ${video.youtube_video_id}${video.is_unlisted ? ', unlisted' : ''}`
-                                    : video.external_url}
+                                    : video.source_type === 'MP4_STORAGE'
+                                      ? 'Uploaded MP4'
+                                      : video.external_url}
                                 </p>
                               </div>
                               <Badge tone={video.is_published ? 'success' : 'neutral'}>{video.is_published ? 'Published' : 'Hidden'}</Badge>
                               <Button variant="secondary" className="!px-3 !py-1.5" disabled={actions.busy} onClick={() => void toggleVideo(episode, video)}>
                                 {video.is_published ? 'Hide' : 'Show'}
+                              </Button>
+                              <Button
+                                variant="secondary"
+                                className="!px-3 !py-1.5"
+                                disabled={actions.busy}
+                                onClick={() => {
+                                  setEditErrors({})
+                                  actions.clearError()
+                                  setEditing({ episode, video, draft: draftFromVideo(video) })
+                                }}
+                              >
+                                Edit
                               </Button>
                               <ConfirmButton disabled={actions.busy} onConfirm={() => void removeVideo(episode, video)}>
                                 Delete
@@ -373,21 +604,7 @@ export default function EpisodeManager({ unitId, unitLabel }: { unitId: string; 
 
                       <form onSubmit={(event) => void addVideo(event, episode)} noValidate className="space-y-3 rounded-xl border border-line bg-charcoal p-4">
                         <p className="text-sm font-semibold">Add a video</p>
-                        <div className="grid gap-3 sm:grid-cols-[12rem_minmax(0,1fr)]">
-                          <TextField label="Name" placeholder="Part 1" value={videoDraft.title} error={videoErrors.title} onChange={(event) => setVideoDraft({ ...videoDraft, title: event.target.value })} />
-                          <TextField
-                            label="YouTube ID or video link"
-                            placeholder="dQw4w9WgXcQ or https://youtu.be/..."
-                            value={videoDraft.source}
-                            error={videoErrors.source}
-                            hint="Unlisted YouTube videos work best. Other https links open in an embedded player."
-                            onChange={(event) => setVideoDraft({ ...videoDraft, source: event.target.value })}
-                          />
-                        </div>
-                        <div className="grid gap-3 sm:grid-cols-2">
-                          <Toggle label="Unlisted on YouTube" checked={videoDraft.unlisted} onChange={(unlisted) => setVideoDraft({ ...videoDraft, unlisted })} />
-                          <Toggle label="Publish now" checked={videoDraft.published} onChange={(published) => setVideoDraft({ ...videoDraft, published })} />
-                        </div>
+                        <VideoFields episodeId={episode.id} draft={videoDraft} errors={videoErrors} disabled={actions.busy} onChange={setVideoDraft} />
                         <div className="flex justify-end">
                           <Button type="submit" loading={actions.busy}>
                             Add video
@@ -415,6 +632,26 @@ export default function EpisodeManager({ unitId, unitLabel }: { unitId: string; 
             <div className="flex justify-end gap-3 pt-2">
               <Button variant="ghost" onClick={() => void closeEpisode()}>Cancel</Button>
               <Button type="submit" loading={actions.busy}>Save episode</Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {editing && (
+        <Modal title="Edit video" onClose={() => void closeVideoEdit()}>
+          <form onSubmit={(event) => void saveVideoEdit(event)} noValidate className="space-y-4 p-5">
+            {actions.error && <Alert tone="error">{actions.error}</Alert>}
+            <VideoFields
+              episodeId={editing.episode.id}
+              draft={editing.draft}
+              errors={editErrors}
+              disabled={actions.busy}
+              keepPath={editing.video.storage_path}
+              onChange={(draft) => setEditing({ ...editing, draft })}
+            />
+            <div className="flex justify-end gap-3 pt-2">
+              <Button variant="ghost" onClick={() => void closeVideoEdit()}>Cancel</Button>
+              <Button type="submit" loading={actions.busy}>Save video</Button>
             </div>
           </form>
         </Modal>

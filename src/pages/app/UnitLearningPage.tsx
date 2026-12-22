@@ -23,7 +23,7 @@ async function loadLearning(unitId: string, userId: string) {
     supabase
       .from('episodes')
       .select(
-        'id, title, description, position, duration_seconds, video_resources(id, title, source_type, youtube_video_id, external_url, position)',
+        'id, title, description, position, duration_seconds, video_resources(id, title, source_type, youtube_video_id, external_url, storage_path, position)',
       )
       .eq('unit_id', unitId)
       .eq('is_published', true)
