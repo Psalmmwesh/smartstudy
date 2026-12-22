@@ -862,6 +862,12 @@ export type Database = {
       start_exam_attempt: { Args: { p_exam_id: string }; Returns: string }
       save_attempt_answer: { Args: { p_attempt_id: string; p_question_id: string; p_answer: string }; Returns: undefined }
       submit_exam_attempt: { Args: { p_attempt_id: string }; Returns: undefined }
+      ai_server_time: { Args: Record<PropertyKey, never>; Returns: string }
+      get_attempt_review: {
+        Args: { p_attempt_id: string }
+        Returns: { question_id: string; model_answer: string }[]
+      }
+      release_exam_results: { Args: { p_exam_id: string }; Returns: number }
       admin_popular_units: {
         Args: { p_limit?: number }
         Returns: { unit_id: string; code: string; title: string; enrolments: number }[]

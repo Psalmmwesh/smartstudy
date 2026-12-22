@@ -3,6 +3,7 @@ import ExamsTab from '../../components/admin/ai/ExamsTab'
 import ExtractTab from '../../components/admin/ai/ExtractTab'
 import ModulePicker, { emptyPick, type ModulePick } from '../../components/admin/ai/ModulePicker'
 import QuestionsTab from '../../components/admin/ai/QuestionsTab'
+import ReviewsTab from '../../components/admin/ai/ReviewsTab'
 import { useAdminActions } from '../../hooks/useAdminActions'
 import { useAsyncData } from '../../hooks/useAsyncData'
 import { unwrap } from '../../lib/db'
@@ -11,11 +12,12 @@ import { unitLabel } from '../../lib/format'
 import { supabase } from '../../lib/supabase'
 import { Alert, Button, EmptyState, ErrorPanel, PageHeader, SelectField, Skeleton } from '../../components/ui'
 
-type Tab = 'questions' | 'extract' | 'exams'
+type Tab = 'questions' | 'extract' | 'exams' | 'reviews'
 const TABS: { id: Tab; label: string }[] = [
   { id: 'questions', label: 'Questions' },
   { id: 'extract', label: 'Extract and generate' },
   { id: 'exams', label: 'Exams' },
+  { id: 'reviews', label: 'Attempts and reviews' },
 ]
 
 export default function AdminAiExaminerPage() {
@@ -131,6 +133,7 @@ export default function AdminAiExaminerPage() {
               {tab === 'questions' && <QuestionsTab unitId={pick.unitId} bankId={activeBank.id} version={version} />}
               {tab === 'extract' && <ExtractTab unitId={pick.unitId} bankId={activeBank.id} onJobFinished={onJobFinished} />}
               {tab === 'exams' && <ExamsTab unitId={pick.unitId} bankId={activeBank.id} />}
+              {tab === 'reviews' && <ReviewsTab unitId={pick.unitId} bankId={activeBank.id} />}
             </div>
           </div>
         )}

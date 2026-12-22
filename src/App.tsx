@@ -15,6 +15,9 @@ import BrowseUnitsPage from './pages/app/BrowseUnitsPage'
 import UnitDetailPage from './pages/app/UnitDetailPage'
 import UnitLearningPage from './pages/app/UnitLearningPage'
 import MyUnitsPage from './pages/app/MyUnitsPage'
+import AiExaminerHubPage from './pages/app/AiExaminerHubPage'
+import AiExamPlayerPage from './pages/app/AiExamPlayerPage'
+import AiExamResultsPage from './pages/app/AiExamResultsPage'
 import AllEpisodesPage from './pages/app/AllEpisodesPage'
 import {
   BookmarksPage,
@@ -63,6 +66,9 @@ export default function App() {
           {/* Documents and personal study tools */}
           <Route path="past-papers" element={<PastPapersPage />} />
           <Route path="revision" element={<RevisionMaterialsPage />} />
+          <Route path="ai-examiner" element={<AiExaminerHubPage />} />
+          <Route path="ai-examiner/attempt/:attemptId" element={<AiExamPlayerPage />} />
+          <Route path="ai-examiner/results/:attemptId" element={<AiExamResultsPage />} />
           <Route path="bookmarks" element={<BookmarksPage />} />
           <Route path="notes" element={<NotesPage />} />
           <Route path="progress" element={<StudyProgressPage />} />

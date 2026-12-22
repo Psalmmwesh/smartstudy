@@ -3,3 +3,6 @@ verify_jwt = false
 
 [functions.ai-examiner]
 verify_jwt = false
+
+[functions.ai-marker]
+verify_jwt = false

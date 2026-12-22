@@ -518,3 +518,48 @@ University, Course, Year, Semester, then Unit pickers; a question bank per unit;
 - `admin-document-upload` and `image-upload` still import from `esm.sh`; migrating them is a separate change.
 - Deploy with `supabase functions deploy ai-examiner --no-verify-jwt` (config.toml also sets it).
 - **Phase 6B (not built):** student exam page, `exam-mark` Edge Function with rubric snapshots, human review queue, revision recommendations, results release.
+
+---
+
+## 17. AI Examiner, Phase 6B: student exams, AI marking and human review (22 December 2026)
+
+**Status: written in a local working copy of `main` (`79a673a`); type-checked and production-built; not browser-tested, not deployed, not pushed.** Migration `007_ai_examiner_student_helpers.sql` is NOT applied yet. Per the owner's standing rule, no application code is pushed to Git; only this file is.
+
+### Repository note
+`main` has `006_episode_video_storage.sql` but no file for `006_ai_examiner.sql`, which the owner applied from the Phase 6A draft. Two different migrations share the number 006. Commit the AI Examiner one under a distinct name (the live database is already correct), and keep the numbers in order from 007.
+
+### Migration 007 (`supabase/migrations/007_ai_examiner_student_helpers.sql`, additive, re-runnable)
+- `ai_server_time()`: server clock for the exam countdown.
+- `get_attempt_review(attempt_id)`: returns model answers (never rubrics) only for the caller's own attempt, only when it is MARKED/REVIEWED and `results_released_at` is set. Students still cannot select `ai_question_answer_keys` or `ai_marking_audit`.
+- `release_exam_results(exam_id)`: admin only; releases marked attempts, refuses `AFTER_CLOSE` exams before they close, logs to `admin_logs`.
+- `start_exam_attempt` replaced with the same rules plus: **the student must be enrolled in the exam's unit** (the hub filter alone was not enforcement).
+- Tested on a scratch Postgres 16 after 002-006 (14 checks; applied twice). Not run on the live project.
+
+### Edge Function `ai-marker` (`supabase/functions/ai-marker/index.ts`)
+`POST { action: "mark-attempt", attemptId }`. Caller is the owning student or an admin. `jsr:@supabase/supabase-js@2`, Origin allowlist, `adminClient.auth.getUser(token)`, `verify_jwt = false` in `config.toml`. Rate limit: 20/hour per student, 200/hour per admin.
+- **Flow.** An overdue IN_PROGRESS attempt is closed first. The attempt is claimed atomically (SUBMITTED or MARKING_FAILED to MARKING; a MARKING claim older than 5 minutes can be reclaimed). Only then are answer keys read with the service role. The function answers 202 and marks in the background with `EdgeRuntime.waitUntil`.
+- **Marking.** Every exam question gets an answer row (blank answers score 0 without a model call). Answers are marked in chunks of 5 with a lecturer-style prompt: partial marks per marking point, valid alternative explanations accepted, feedback explaining awarded and deducted marks, missing concepts listed. Scores are clamped to 0..max and re-validated server-side. A retry resumes and skips answers that already have a result. It stops after 120 s so the 150 s limit cannot kill it silently; the attempt becomes MARKING_FAILED and the student or admin can retry.
+- **Models.** `gemini-3-flash-preview` first, then `gemini-4-hydrogen`, then `gemini-2.5-flash` when a model errors, is unavailable, is busy or returns bad JSON. Thinking is set per model: `thinkingLevel: "minimal"` (Gemini 3 Flash), `"low"` (Gemini 4 Hydrogen), `thinkingBudget: 0` (2.5 only). `thinkingBudget` is the 2.5-series setting; for Gemini 3 and 4 the docs say to use `thinkingLevel`, and sending both is a 400 error. The `gemini-4-hydrogen` thinking level is an assumption (the documented table covers Gemini 4 Argon, where `minimal` is rejected).
+- **Review flags.** An answer is saved as `NEEDS_REVIEW` when confidence is below 0.6, the model suspects prompt injection, a server-side pattern check matches injection phrases in the student's answer, the model skipped the item, or there is no answer key. `ai_marking_audit` stores the rubric and model answer snapshot, the model that answered, the prompt version and the injection flag.
+- **Recommendations.** Topics scoring under 60% are matched, by the model, to real **published** episodes and revision documents of that exact unit. IDs are checked against the lists the function read, and a title-word fallback is used if the model fails. `ai_revision_recommendations` rows link to those episodes and documents.
+- **Release.** The attempt becomes MARKED with its total. `results_released_at` is set now only when the exam's `results_release` is `IMMEDIATE`, or `AFTER_CLOSE` and already closed. `MANUAL` exams (and `AFTER_CLOSE` before closing) stay unreleased until an admin uses **Release results**. This follows the setting built in Phase 6A rather than releasing every attempt immediately.
+- Admin actions (marking completed or failed) are logged to `admin_logs`; student-triggered marking is not.
+
+### Student pages (`/app/ai-examiner`, "AI Examiner" in the sidebar)
+- **Hub.** Exams are queried by the active module's university, course, year and semester (`ModuleContext`) and shown only for enrolled units (others are counted with a link to enrol). Shows duration, total marks, attempts left, the open/close window, resume, and the attempt history with score, percentage and grade.
+- **Player** (`/attempt/:attemptId`). The server-synced countdown comes from `ai_server_time()` and the attempt's `deadline_at`. It has question pills, autosave through `save_attempt_answer`, a warning before leaving with unsaved text, submit through `submit_exam_attempt`, automatic submit at zero, and then a call to `ai-marker`. Questions and the student's own answers are read; marking guides are never requested. Shuffled order is stable per attempt.
+- **Results** (`/results/:attemptId`). Polls while marking, offers a retry on failure, and starts marking if the student arrives before it began. Once released it shows the score, percentage, letter grade, strengths and weaknesses by topic, revision links (episode pages, and revision PDFs opened through short-lived signed URLs), an SVG chart of the unit's attempt history, and per-question answer, feedback, missing concepts, a lecturer-review badge and the model answer.
+- **Letter grades** use the common Kenyan university scale (A 70+, B 60+, C 50+, D 40+, E below 40). This is an assumption, defined in `src/lib/aiExam.ts`; change it to match your institution.
+
+### Admin
+New "Attempts and reviews" tab on `/admin/ai-examiner`: choose an exam, review `NEEDS_REVIEW` answers (student answer, AI feedback and confidence, injection flag, marking guide used), save an override with a reason or accept the AI score (both insert `ai_review_overrides`; the database trigger updates the result and attempt total and logs it), see attempts with status and score, run "Mark now" or "Retry marking", and release results.
+
+### Verification actually run
+`npx tsc --noEmit` clean; `npm run build` passed with dummy env values (deleted afterwards); `deno check` on `ai-marker` passed **only with the `jsr:` imports swapped for npm** (jsr.io unreachable here); the DB writes the marker performs (results, audit, recommendations, attempt update, override) were exercised on the scratch database. **Not run:** the function against real Gemini or Supabase, any browser test, any run with real exams, the exam timer in a real browser.
+
+### Risks and open items
+- Marking quality with minimal thinking is unmeasured. Review a sample of marked answers before relying on scores; the review queue exists for this.
+- A student who closes the tab mid-exam keeps an IN_PROGRESS attempt until the player, results page or an admin "Mark now" closes it.
+- Free Gemini tier may use submitted content to improve Google's products. Student answers go to Gemini too.
+- Edge Function limits (Free: 150 s, 256 MB) may stop very long exams; the attempt then shows MARKING_FAILED and a retry resumes.
+- Module isolation in the hub is a query filter; enrolment is enforced in the database, the active module is not.

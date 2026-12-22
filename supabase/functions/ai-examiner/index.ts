@@ -20,7 +20,7 @@ const geminiKey = Deno.env.get("GEMINI_API_KEY") ?? ""
 const allowedOrigins = (Deno.env.get("SMARTSTUDY_ALLOWED_ORIGINS") ??
   "https://softwarestudy.netlify.app,http://localhost:5173").split(",").map((v) => v.trim()).filter(Boolean)
 
-const MODEL = "gemini-2.5-flash"
+const MODEL = "gemini-4-hydrogen"
 const PROMPT_VERSION = "examiner-v1"
 const GEMINI_BASE = "https://generativelanguage.googleapis.com"
 const MAX_PDF_BYTES = 50 * 1024 * 1024

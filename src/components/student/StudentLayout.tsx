@@ -16,6 +16,7 @@ const navItems: { to: string; label: string; icon: IconName; end?: boolean }[] =
   { to: '/app/episodes', label: 'All Episodes', icon: 'episodes' },
   { to: '/app/past-papers', label: 'Past Papers', icon: 'papers' },
   { to: '/app/revision', label: 'Revision Materials', icon: 'revision' },
+  { to: '/app/ai-examiner', label: 'AI Examiner', icon: 'exam' },
   { to: '/app/bookmarks', label: 'My Bookmarks', icon: 'bookmark' },
   { to: '/app/notes', label: 'My Notes', icon: 'notes' },
   { to: '/app/progress', label: 'Study Progress', icon: 'progress' },

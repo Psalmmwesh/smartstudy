@@ -3,6 +3,7 @@ const paths = {
   browse: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3',
   units: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 19V5M9 7h6',
   episodes: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM10 8.5v7l6-3.5z',
+  exam: 'M9 3h6l1 2h3v16H5V5h3zM9 13l2 2 4-4',
   papers: 'M7 3h8l4 4v14H7zM15 3v4h4M10 12h6M10 16h6',
   revision: 'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5',
   bookmark: 'M6 3h12v18l-6-4-6 4z',
