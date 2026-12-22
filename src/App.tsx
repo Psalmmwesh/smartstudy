@@ -32,6 +32,7 @@ import AdminUnitsPage from './pages/admin/AdminUnitsPage'
 import AdminUnitPage from './pages/admin/AdminUnitPage'
 import AdminDocumentsPage from './pages/admin/AdminDocumentsPage'
 import AdminStudentsPage from './pages/admin/AdminStudentsPage'
+import AdminAiExaminerPage from './pages/admin/AdminAiExaminerPage'
 import NotFoundPage from './pages/NotFoundPage'
 
 export default function App() {
@@ -79,6 +80,7 @@ export default function App() {
           <Route path="units" element={<AdminUnitsPage />} />
           <Route path="units/:unitId" element={<AdminUnitPage />} />
           <Route path="documents" element={<AdminDocumentsPage />} />
+          <Route path="ai-examiner" element={<AdminAiExaminerPage />} />
           <Route path="students" element={<AdminStudentsPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>

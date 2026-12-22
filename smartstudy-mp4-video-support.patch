@@ -1,0 +1,299 @@
+diff --git a/src/types/database.ts b/src/types/database.ts
+index 182e4e0..0000000 100644
+--- a/src/types/database.ts
++++ b/src/types/database.ts
+@@ -14,3 +14,3 @@ export type UserRole = 'STUDENT' | 'ADMIN'
+ export type EnrolmentStatus = 'ACTIVE' | 'COMPLETED' | 'DROPPED'
+ export type ProgressStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED'
+-export type VideoSourceType = 'YOUTUBE' | 'EXTERNAL_URL'
++export type VideoSourceType = 'YOUTUBE' | 'EXTERNAL_URL' | 'STORAGE'
+@@ -62,4 +62,5 @@ export type VideoResourceRow = {
+   source_type: VideoSourceType
+   youtube_video_id: string | null
+   external_url: string | null
++  storage_path: string | null
+   is_unlisted: boolean
+@@ -221,4 +222,5 @@ export type Database = {
+           | 'source_type'
+           | 'youtube_video_id'
+           | 'external_url'
++          | 'storage_path'
+           | 'is_unlisted'
+@@ -238,4 +240,5 @@ export type Database = {
+               | 'source_type'
+               | 'youtube_video_id'
+               | 'external_url'
++              | 'storage_path'
+               | 'is_unlisted'
+diff --git a/src/lib/video.ts b/src/lib/video.ts
+index 5c28832..0000000 100644
+--- a/src/lib/video.ts
++++ b/src/lib/video.ts
+@@ -1,11 +1,14 @@
+ export type VideoSource =
+   | { kind: 'youtube'; videoId: string }
+   | { kind: 'file'; url: string }
+   | { kind: 'iframe'; url: string }
++  | { kind: 'storage'; path: string }
++  | { kind: 'loading' }
+   | { kind: 'unsupported' }
+ 
+ export type VideoResourceInput = {
+-  source_type: 'YOUTUBE' | 'EXTERNAL_URL'
++  source_type: 'YOUTUBE' | 'EXTERNAL_URL' | 'STORAGE'
+   youtube_video_id: string | null
+   external_url: string | null
++  storage_path: string | null
+ }
+@@ -58,6 +60,10 @@ export function resolveVideoSource(resource: VideoResourceInput): VideoSource {
+   if (resource.youtube_video_id && YOUTUBE_ID.test(resource.youtube_video_id)) {
+     return { kind: 'youtube', videoId: resource.youtube_video_id }
+   }
++
++  if (resource.source_type === 'STORAGE' && resource.storage_path) {
++    return { kind: 'storage', path: resource.storage_path }
++  }
+ 
+   const external = resource.external_url
+   if (!external) return { kind: 'unsupported' }
+diff --git a/src/components/student/EpisodePanel.tsx b/src/components/student/EpisodePanel.tsx
+index aec6c77..0000000 100644
+--- a/src/components/student/EpisodePanel.tsx
++++ b/src/components/student/EpisodePanel.tsx
+@@ -12,7 +12,8 @@ export type VideoItem = {
+   id: string
+   title: string
+-  source_type: 'YOUTUBE' | 'EXTERNAL_URL'
++  source_type: 'YOUTUBE' | 'EXTERNAL_URL' | 'STORAGE'
+   youtube_video_id: string | null
+   external_url: string | null
++  storage_path: string | null
+   position: number
+ }
+diff --git a/src/pages/app/UnitLearningPage.tsx b/src/pages/app/UnitLearningPage.tsx
+index cc65a3e..0000000 100644
+--- a/src/pages/app/UnitLearningPage.tsx
++++ b/src/pages/app/UnitLearningPage.tsx
+@@ -23,4 +23,4 @@ async function loadLearning(unitId: string, userId: string) {
+       .select(
+-        'id, title, description, position, duration_seconds, video_resources(id, title, source_type, youtube_video_id, external_url, position)',
++        'id, title, description, position, duration_seconds, video_resources(id, title, source_type, youtube_video_id, external_url, storage_path, position)',
+       )
+       .eq('unit_id', unitId)
+diff --git a/src/components/student/VideoPlayer.tsx b/src/components/student/VideoPlayer.tsx
+index 2bea894..0000000 100644
+--- a/src/components/student/VideoPlayer.tsx
++++ b/src/components/student/VideoPlayer.tsx
+@@ -1,4 +1,5 @@
+ import { useEffect, useRef, useState } from 'react'
+ import type { VideoSource } from '../../lib/video'
++import { supabase } from '../../lib/supabase'
+ import { loadYouTubeApi, YT_STATE, type YouTubePlayer } from '../../lib/youtube'
+ import { Icon } from './icons'
+@@ -43,3 +44,34 @@ export default function VideoPlayer(props: Props) {
+   const [rate, setRate] = useState(1)
+   const [fullscreen, setFullscreen] = useState(false)
+   const [loadError, setLoadError] = useState<string | null>(null)
++  const [storageUrl, setStorageUrl] = useState<string | null>(null)
++  const storagePath = source.kind === 'storage' ? source.path : null
++
++  // The private bucket's SELECT policy verifies the current user's enrolment
++  // and publication state before Supabase issues this short-lived URL.
++  useEffect(() => {
++    if (!storagePath) {
++      setStorageUrl(null)
++      return
++    }
++
++    let cancelled = false
++    setStorageUrl(null)
++    setLoadError(null)
++    void supabase.storage.from('lesson-videos').createSignedUrl(storagePath, 3600).then(({ data, error }) => {
++      if (cancelled) return
++      if (error || !data) {
++        setLoadError('You cannot access this video. Check that you are enrolled and the episode is published.')
++        return
++      }
++      setStorageUrl(data.signedUrl)
++    }).catch(() => {
++      if (!cancelled) setLoadError('The secure video link could not be created. Refresh and try again.')
++    })
++
++    return () => { cancelled = true }
++  }, [storagePath])
++
++  const playerSource: VideoSource = source.kind === 'storage'
++    ? storageUrl ? { kind: 'file', url: storageUrl } : { kind: 'loading' }
++    : source
+@@ -113,1 +133,1 @@ export default function VideoPlayer(props: Props) {
+-  const controllable = source.kind === 'youtube' || source.kind === 'file'
++  const controllable = playerSource.kind === 'youtube' || playerSource.kind === 'file'
+@@ -121,6 +141,6 @@ export default function VideoPlayer(props: Props) {
+-        {source.kind === 'youtube' && <div ref={youtubeHostRef} className="absolute inset-0" />}
++        {playerSource.kind === 'youtube' && <div ref={youtubeHostRef} className="absolute inset-0" />}
+ 
+-        {source.kind === 'file' && (
++        {playerSource.kind === 'file' && (
+           <video
+             ref={videoRef}
+-            src={source.url}
++            src={playerSource.url}
+@@ -158,3 +179,3 @@ export default function VideoPlayer(props: Props) {
+-        {source.kind === 'iframe' && (
++        {playerSource.kind === 'iframe' && (
+           <iframe
+-            src={source.url}
++            src={playerSource.url}
+@@ -170,1 +191,7 @@ export default function VideoPlayer(props: Props) {
+-        {source.kind === 'unsupported' && (
++        {playerSource.kind === 'loading' && (
++          <div className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-white/80">
++            Preparing secure video...
++          </div>
++        )}
++
++        {playerSource.kind === 'unsupported' && (
+@@ -208,2 +233,2 @@ export default function VideoPlayer(props: Props) {
+-      {source.kind === 'iframe' && (
++      {playerSource.kind === 'iframe' && (
+ 
+diff --git a/src/components/admin/EpisodeManager.tsx b/src/components/admin/EpisodeManager.tsx
+index bf22ee7..0000000 100644
+--- a/src/components/admin/EpisodeManager.tsx
++++ b/src/components/admin/EpisodeManager.tsx
+@@ -12,3 +12,5 @@ import { Alert, Badge, Button, ConfirmButton, EmptyState, ErrorPanel, Skeleton,
+ import ImageUploadField, { deleteThumbnail } from './ImageUploadField'
+ 
++const MAX_VIDEO_UPLOAD_BYTES = 50 * 1024 * 1024
++
+ async function loadEpisodes(unitId: string) {
+@@ -20,3 +22,3 @@ async function loadEpisodes(unitId: string) {
+       .select(
+-        'id, title, description, position, duration_seconds, is_published, thumbnail_path, video_resources(id, title, source_type, youtube_video_id, external_url, is_unlisted, position, is_published)',
++        'id, title, description, position, duration_seconds, is_published, thumbnail_path, video_resources(id, title, source_type, youtube_video_id, external_url, storage_path, is_unlisted, position, is_published)',
+       )
+@@ -43,3 +45,4 @@ export default function EpisodeManager({ unitId, unitLabel }: { unitId: string;
+   const [openId, setOpenId] = useState<string | null>(null)
+   const [videoDraft, setVideoDraft] = useState<VideoDraft>({ title: '', source: '', unlisted: true, published: true })
++  const [videoFile, setVideoFile] = useState<File | null>(null)
+   const [videoErrors, setVideoErrors] = useState<Record<string, string>>({})
+@@ -150,30 +153,58 @@ export default function EpisodeManager({ unitId, unitLabel }: { unitId: string;
+   async function addVideo(event: FormEvent, episode: EpisodeItem) {
+     event.preventDefault()
+     const found: Record<string, string> = {}
+-    const parsed = parseVideoInput(videoDraft.source)
++    const parsed = videoFile ? null : parseVideoInput(videoDraft.source)
+     if (!videoDraft.title.trim()) found.title = 'Name this video, for example "Part 1".'
+-    if (!parsed.ok) found.source = parsed.message
++    if (videoFile) {
++      if (!videoFile.name.toLowerCase().endsWith('.mp4')) found.source = 'Choose an MP4 video file.'
++      else if (videoFile.size <= 0 || videoFile.size > MAX_VIDEO_UPLOAD_BYTES) found.source = 'MP4 files must be between 1 byte and 50 MB.'
++      else {
++        const signature = new TextDecoder().decode(await videoFile.slice(4, 8).arrayBuffer())
++        if (signature !== 'ftyp') found.source = 'The selected file does not appear to be a valid MP4.'
++      }
++    } else if (!parsed || !parsed.ok) {
++      found.source = parsed && !parsed.ok ? parsed.message : 'Paste a video link or choose an MP4 file.'
++    }
+     setVideoErrors(found)
+-    if (Object.keys(found).length > 0 || !parsed.ok) return
++    if (Object.keys(found).length > 0) return
++    const parsedLink = parsed && parsed.ok ? parsed : null
++    if (!videoFile && !parsedLink) return
+ 
+     const nextPosition = episode.video_resources.reduce((max, item) => Math.max(max, item.position), 0) + 1
+     const title = videoDraft.title.trim()
++    let uploadedPath: string | null = null
+     const done = await actions.run(
+       async () => {
+-        const result = await supabase
+-          .from('video_resources')
+-          .insert({
+-            episode_id: episode.id,
+-            title,
+-            source_type: parsed.source_type,
+-            youtube_video_id: parsed.youtube_video_id,
+-            external_url: parsed.external_url,
+-            is_unlisted: parsed.source_type === 'YOUTUBE' ? videoDraft.unlisted : false,
+-            position: nextPosition,
+-            is_published: videoDraft.published,
+-          })
+-          .select('id')
+-          .single()
+-        ensure(result)
+-        return result.data!.id
++        if (videoFile) {
++          uploadedPath = `${episode.id}/${crypto.randomUUID()}.mp4`
++          const upload = await supabase.storage.from('lesson-videos').upload(uploadedPath, videoFile, {
++            contentType: 'video/mp4',
++            cacheControl: '3600',
++            upsert: false,
++          })
++          if (upload.error) throw upload.error
++        }
++
++        try {
++          const result = await supabase
++            .from('video_resources')
++            .insert({
++              episode_id: episode.id,
++              title,
++              source_type: videoFile ? 'STORAGE' : parsedLink!.source_type,
++              youtube_video_id: videoFile ? null : parsedLink!.youtube_video_id,
++              external_url: videoFile ? null : parsedLink!.external_url,
++              storage_path: uploadedPath,
++              is_unlisted: !videoFile && parsedLink!.source_type === 'YOUTUBE' ? videoDraft.unlisted : false,
++              position: nextPosition,
++              is_published: videoDraft.published,
++            })
++            .select('id')
++            .single()
++          ensure(result)
++          return result.data!.id
++        } catch (cause) {
++          if (uploadedPath) await supabase.storage.from('lesson-videos').remove([uploadedPath])
++          throw cause
++        }
+       },
+@@ -180,4 +206,5 @@ export default function EpisodeManager({ unitId, unitLabel }: { unitId: string;
+     if (done) {
+       setVideoDraft({ title: '', source: '', unlisted: true, published: true })
++      setVideoFile(null)
+       reload()
+     }
+@@ -206,3 +233,9 @@ export default function EpisodeManager({ unitId, unitLabel }: { unitId: string;
+   async function removeVideo(episode: EpisodeItem, video: EpisodeItem['video_resources'][number]) {
+     const done = await actions.run(
+-      async () => ensure(await supabase.from('video_resources').delete().eq('id', video.id)),
++      async () => {
++        ensure(await supabase.from('video_resources').delete().eq('id', video.id))
++        if (video.source_type === 'STORAGE' && video.storage_path) {
++          const removed = await supabase.storage.from('lesson-videos').remove([video.storage_path])
++          if (removed.error) throw removed.error
++        }
++      },
+@@ -309,5 +340,7 @@ export default function EpisodeManager({ unitId, unitLabel }: { unitId: string;
+                                 <p className="truncate text-xs text-muted">
+                                   {video.source_type === 'YOUTUBE'
+                                     ? `YouTube ${video.youtube_video_id}${video.is_unlisted ? ', unlisted' : ''}`
+-                                    : video.external_url}
++                                    : video.source_type === 'STORAGE'
++                                      ? 'Private MP4 upload'
++                                      : video.external_url}
+                                 </p>
+@@ -341,3 +374,15 @@ export default function EpisodeManager({ unitId, unitLabel }: { unitId: string;
+                           />
+                         </div>
++                        <label className="block rounded-lg border border-dashed border-line p-3 text-sm">
++                          <span className="mb-2 block font-medium">Or upload an MP4 (maximum 50 MB)</span>
++                          <input
++                            key={videoFile?.name ?? 'no-video-file'}
++                            type="file"
++                            accept="video/mp4,.mp4"
++                            onChange={(event) => setVideoFile(event.currentTarget.files?.[0] ?? null)}
++                            className="block w-full text-sm text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-raised file:px-3 file:py-2 file:font-semibold file:text-ink"
++                          />
++                          {videoFile && <span className="mt-2 block text-xs text-muted">Selected: {videoFile.name}</span>}
++                          {videoErrors.source && videoFile && <span className="mt-1 block text-xs text-danger">{videoErrors.source}</span>}
++                        </label>
+                         <div className="grid gap-3 sm:grid-cols-2">

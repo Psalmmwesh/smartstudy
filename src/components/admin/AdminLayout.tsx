@@ -10,6 +10,7 @@ const LINKS = [
   { to: '/admin/catalog', label: 'Universities and courses', end: false },
   { to: '/admin/units', label: 'Units and episodes', end: false },
   { to: '/admin/documents', label: 'Documents', end: false },
+  { to: '/admin/ai-examiner', label: 'AI Examiner', end: false },
   { to: '/admin/students', label: 'Students', end: false },
 ]
 

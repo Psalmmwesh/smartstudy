@@ -1,2 +1,5 @@
 [functions.username-login]
 verify_jwt = false
+
+[functions.ai-examiner]
+verify_jwt = false

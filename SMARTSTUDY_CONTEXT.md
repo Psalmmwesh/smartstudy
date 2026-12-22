@@ -473,3 +473,48 @@ Files changed: `AdminModuleLauncher.tsx`, `AdminCatalogPage.tsx`, `AdminUnitsPag
 - The module selection lives in `sessionStorage`, which is per tab and untrusted. It affects what is shown, never what is permitted.
 - The AI Examiner plan in section 12 is unchanged. `supabase/functions` now exists in the repository, so its note about no server functions is out of date.
 
+
+---
+
+## 16. AI Examiner, Phase 6A: database and admin tools (22 December 2026)
+
+**Status: Migration 006 is applied (owner confirmed in chat). The Phase 6A code below is written in a local working copy of `main` (`5da4d23`); type-checked and production-built; not browser-tested, not deployed, not pushed.** Per the owner's standing rule, no application code is pushed to Git. Students cannot yet take exams: that is Phase 6B.
+
+### Database (`supabase/migrations/006_ai_examiner.sql`, already applied)
+
+Tables: `ai_question_banks`, `ai_questions` (stems and sub-questions), `ai_question_answer_keys` (**protected**), `ai_jobs`, `ai_examinations`, `ai_examination_questions`, `ai_exam_attempts`, `ai_attempt_answers`, `ai_marking_results`, `ai_marking_audit` (**protected**), `ai_review_overrides`, `ai_revision_recommendations`, `ai_rate_limits`.
+
+- **Hierarchy.** Every table carries university, course, year, semester and unit. A composite foreign key to `units (id, university_id, course_id, year_of_study, semester)` binds each row, and a trigger fills those columns from `unit_id`, so a client cannot supply a mismatch. `unit_id` cannot be edited. Parent/child links use `(id, unit_id)`, so a question cannot sit in another unit's bank or exam.
+- **Answer protection.** Model answers and marking rubrics exist only in `ai_question_answer_keys` and the per-answer snapshots in `ai_marking_audit`. Both are readable by `is_admin()` and `service_role` only.
+- **Students.** They see exam rows (published exams on published units), but question text only after starting their own attempt. Results and recommendations appear only after `results_released_at` is set. They have no direct writes to attempts or answers: they use `start_exam_attempt`, `save_attempt_answer` and `submit_exam_attempt`, which use the server clock. Saving is refused after `deadline_at` plus 15 seconds; a late submit is flagged `submitted_overdue`.
+- **Rules in triggers.** A question needs an answer key before approval. Only approved leaf questions can join an exam. Publishing needs at least one question, a key for each, and a future `closes_at`; it computes `total_marks`. After publishing, duration, attempts, bank, total marks and the question list are locked, and the questions cannot be edited. Overrides are capped at the question maximum, recompute the attempt score, and are logged. Approvals, publishing and overrides are written to `admin_logs`.
+- **Tested** on a scratch Postgres 16 with stubbed Supabase roles (62 checks as anon, student and admin; migration applied twice). **Not run against the live project.**
+
+### Edge Function `ai-examiner` (`supabase/functions/ai-examiner/index.ts`)
+
+Actions: `start-extract` (past paper plus optional marking scheme) and `start-generate` (count 1 to 20, difficulty, topics, optional background document).
+
+- Imports `jsr:@supabase/supabase-js@2`; `verify_jwt = false` in `supabase/config.toml`. It checks `Origin` against `SMARTSTUDY_ALLOWED_ORIGINS`, verifies the caller with `adminClient.auth.getUser(token)`, then requires an `ADMIN` profile that is not suspended.
+- Needs secrets `GEMINI_API_KEY` (configured), `SUPABASE_SERVICE_ROLE_KEY` and `SUPABASE_URL` (provided by Supabase), and optionally `SMARTSTUDY_ALLOWED_ORIGINS`.
+- Limits 10 jobs per admin per hour (`ai_consume_rate_limit`) and one running job per bank. It returns 202 with a job id and works in the background with `EdgeRuntime.waitUntil`; the admin page polls `ai_jobs`. Jobs left running for more than 10 minutes are marked failed.
+- Model `gemini-2.5-flash` with native PDF input and a JSON response schema. PDFs of 8 MB or less go inline; larger ones (up to 50 MB) use the Gemini Files API and are deleted afterwards.
+- **Prompt-injection defence.** The system prompt treats documents and admin text as untrusted data. Output is schema-only and is re-validated server-side (lengths, marks clamped, marking-point totals checked, control characters stripped). Instruction-like text produces a warning on the job. Nothing is auto-approved: every question is saved as `DRAFT`.
+- A marking scheme that is published is refused, because students could download it. Keep schemes as past papers tagged "Model answer" with publishing off.
+- Every job start and finish is logged to `admin_logs`.
+
+### Admin UI (`/admin/ai-examiner`, "AI Examiner" in the admin nav)
+
+University, Course, Year, Semester, then Unit pickers; a question bank per unit; tabs for Questions (review, edit with marking guide, approve, reject, delete), Extract and generate (jobs list with warnings) and Exams (draft, edit, publish, close). Editing an approved question sends it back to review. Files: `AdminAiExaminerPage.tsx`, `components/admin/ai/*`, `lib/aiExaminer.ts`, plus `database.ts`, `App.tsx`, `AdminLayout.tsx`.
+
+### Verification actually run
+
+`npx tsc --noEmit` clean; `npm run build` succeeded with temporary dummy environment values (deleted afterwards). The Edge Function passed `deno check` **only with the `jsr:` imports swapped for npm/stub equivalents**, because jsr.io was unreachable from the build sandbox. **Not run:** the function against real Gemini or Supabase, any browser test, any run with real PDFs.
+
+### Cautions and open decisions
+
+- **Gemini free tier** may use submitted content to improve Google's products (the paid tier does not). The admin page warns about this. Confirm which tier the key uses before uploading real exams.
+- **Edge Function limits** (Free: 150 s wall clock, 256 MB memory). A very long paper may time out; the job then shows as failed. Split the PDF and retry.
+- **Retakes** default to one attempt per exam (configurable 1 to 10 per exam).
+- `admin-document-upload` and `image-upload` still import from `esm.sh`; migrating them is a separate change.
+- Deploy with `supabase functions deploy ai-examiner --no-verify-jwt` (config.toml also sets it).
+- **Phase 6B (not built):** student exam page, `exam-mark` Edge Function with rubric snapshots, human review queue, revision recommendations, results release.
