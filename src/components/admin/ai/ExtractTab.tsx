@@ -26,7 +26,7 @@ export default function ExtractTab({ unitId, bankId, onJobFinished }: Props) {
       unwrap(
         await supabase
           .from('revision_documents')
-          .select('id, title, doc_type, tags, is_published, exam_year')
+          .select('id, title, doc_type, tags, is_published, exam_year, storage_path')
           .eq('unit_id', unitId)
           .order('created_at', { ascending: false }),
       ),
@@ -66,7 +66,8 @@ export default function ExtractTab({ unitId, bankId, onJobFinished }: Props) {
     return () => window.clearInterval(timer)
   }, [anyActive, reloadJobs])
 
-  const papers = (docs.data ?? []).filter((doc) => doc.doc_type === 'PAST_PAPER')
+  // The AI reads PDFs only; other document types can be uploaded but are not offered here.
+  const papers = (docs.data ?? []).filter((doc) => doc.doc_type === 'PAST_PAPER' && doc.storage_path.toLowerCase().endsWith('.pdf'))
 
   async function extract() {
     setFormError(null)

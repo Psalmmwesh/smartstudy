@@ -5,7 +5,7 @@ import { useAsyncData } from '../../hooks/useAsyncData'
 import { useBookmarks } from '../../hooks/useBookmarks'
 import { unwrap } from '../../lib/db'
 import { formatBytes, timeAgo, unitLabel } from '../../lib/format'
-import { DOC_TAG_LABELS, downloadDocument } from '../../lib/storage'
+import { DOC_TAG_LABELS, documentTypeInfo, downloadDocument } from '../../lib/storage'
 import { supabase } from '../../lib/supabase'
 import type { DocTag, DocType } from '../../types/database'
 import { Icon } from './icons'
@@ -215,6 +215,7 @@ export default function ModuleDocumentHub({ mode }: { mode: DocType }) {
                             {doc.units.code}
                           </span>
                         )}
+                        <Badge tone="neutral">{documentTypeInfo(doc.storage_path).label}</Badge>
                         {doc.exam_year && <Badge tone="info">{doc.exam_year}</Badge>}
                         {doc.tags.map((tag) => (
                           <Badge key={tag} tone="warning">
@@ -243,10 +244,12 @@ export default function ModuleDocumentHub({ mode }: { mode: DocType }) {
                       >
                         <Icon name="bookmark" />
                       </button>
-                      <Button variant="secondary" onClick={() => setPreview(doc)}>
-                        <Icon name="eye" className="size-4" />
-                        Preview
-                      </Button>
+                      {documentTypeInfo(doc.storage_path).isPdf && (
+                        <Button variant="secondary" onClick={() => setPreview(doc)}>
+                          <Icon name="eye" className="size-4" />
+                          Preview
+                        </Button>
+                      )}
                       <Button variant="secondary" loading={busy === doc.id} onClick={() => void download(doc)}>
                         <Icon name="download" className="size-4" />
                         Download

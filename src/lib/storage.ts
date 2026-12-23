@@ -3,18 +3,147 @@ import type { DocBucket, DocTag, DocType } from '../types/database'
 import { supabase } from './supabase'
 
 export const THUMBNAIL_BUCKET = 'thumbnails'
-export const MAX_PDF_BYTES = 50 * 1024 * 1024
+export const MAX_DOCUMENT_BYTES = 50 * 1024 * 1024
 export const MAX_THUMBNAIL_BYTES = 5 * 1024 * 1024
 export const MAX_SIGNED_URL_SECONDS = 10 * 60
 export const EPISODE_VIDEO_BUCKET = 'episode-videos'
 export const MAX_VIDEO_BYTES = 50 * 1024 * 1024
 
-/** Reject oversized uploads and files without a real PDF header. */
-export async function assertValidPdfFile(file: File): Promise<void> {
-  if (file.size <= 0) throw new Error('The selected PDF is empty.')
-  if (file.size > MAX_PDF_BYTES) throw new Error('PDF files must be 50 MB or smaller.')
-  const header = new TextDecoder().decode(await file.slice(0, 5).arrayBuffer())
-  if (header !== '%PDF-') throw new Error('The selected file is not a valid PDF. Its file header is missing.')
+export const DOCUMENT_EXTENSIONS = ['pdf', 'doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx', 'txt', 'md', 'csv', 'zip'] as const
+export type DocumentExtension = (typeof DOCUMENT_EXTENSIONS)[number]
+
+/** Value for <input accept>. The real check is assertValidDocumentFile and the Edge Function. */
+export const DOCUMENT_ACCEPT = DOCUMENT_EXTENSIONS.map((extension) => `.${extension}`).join(',')
+
+/** Never accepted, even as a middle part of a name such as "report.exe.pdf". */
+export const BLOCKED_EXTENSIONS: ReadonlySet<string> = new Set([
+  'exe', 'html', 'htm', 'xhtml', 'js', 'mjs', 'cjs', 'bat', 'cmd', 'sh', 'svg', 'php', 'jar', 'msi', 'com', 'scr', 'ps1', 'vbs', 'dll',
+])
+
+/** MIME type sent to Storage. Must match the allowed_mime_types set in migration 009. */
+export const DOCUMENT_MIME: Record<DocumentExtension, string> = {
+  pdf: 'application/pdf',
+  doc: 'application/msword',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  ppt: 'application/vnd.ms-powerpoint',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  xls: 'application/vnd.ms-excel',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  txt: 'text/plain',
+  md: 'text/markdown',
+  csv: 'text/csv',
+  zip: 'application/zip',
+}
+
+export const DOCUMENT_TYPE_LABELS: Record<DocumentExtension, string> = {
+  pdf: 'PDF',
+  doc: 'Word',
+  docx: 'Word',
+  ppt: 'PowerPoint',
+  pptx: 'PowerPoint',
+  xls: 'Excel',
+  xlsx: 'Excel',
+  txt: 'Text',
+  md: 'Markdown',
+  csv: 'CSV',
+  zip: 'ZIP',
+}
+
+/** Lower-case extension without the dot, or '' when there is none. */
+export function fileExtension(name: string): string {
+  const base = name.slice(name.lastIndexOf('/') + 1)
+  const dot = base.lastIndexOf('.')
+  return dot > 0 ? base.slice(dot + 1).toLowerCase() : ''
+}
+
+export function isDocumentExtension(value: string): value is DocumentExtension {
+  return (DOCUMENT_EXTENSIONS as readonly string[]).includes(value)
+}
+
+/** What a stored document is, from the extension kept in its storage_path. Old rows are all PDFs. */
+export function documentTypeInfo(pathOrName: string): {
+  extension: DocumentExtension
+  label: string
+  isPdf: boolean
+  mime: string
+} {
+  const found = fileExtension(pathOrName)
+  const extension: DocumentExtension = isDocumentExtension(found) ? found : 'pdf'
+  return { extension, label: DOCUMENT_TYPE_LABELS[extension], isPdf: extension === 'pdf', mime: DOCUMENT_MIME[extension] }
+}
+
+const OLE2 = [0xd0, 0xcf, 0x11, 0xe0]
+const ZIP_LOCAL = [0x50, 0x4b, 0x03, 0x04]
+const TEXT_SCAN_BYTES = 2 * 1024 * 1024
+const MARKUP = /<\s*\/?\s*(script|html|head|body|iframe|object|embed|svg|style|link|meta|form|img|!doctype)\b|javascript\s*:/i
+
+const startsWith = (bytes: Uint8Array, signature: number[]) =>
+  bytes.length >= signature.length && signature.every((value, index) => bytes[index] === value)
+
+/**
+ * Checks the first bytes of a file against its extension. Returns a message, or null when it looks right.
+ * The Edge Function applies the same rules to the stored object; keep the two in step.
+ */
+export function signatureProblem(extension: DocumentExtension, bytes: Uint8Array): string | null {
+  const name = DOCUMENT_TYPE_LABELS[extension]
+  switch (extension) {
+    case 'pdf': {
+      const offset = startsWith(bytes, [0xef, 0xbb, 0xbf]) ? 3 : 0
+      const marker = [0x25, 0x50, 0x44, 0x46, 0x2d]
+      return marker.every((value, index) => bytes[offset + index] === value)
+        ? null
+        : 'This is not a valid PDF. Its file header is missing.'
+    }
+    case 'docx':
+    case 'pptx':
+    case 'xlsx':
+    case 'zip':
+      return startsWith(bytes, ZIP_LOCAL) ? null : `This is not a valid .${extension} file (${name} files are ZIP-based).`
+    case 'doc':
+    case 'ppt':
+    case 'xls':
+      return startsWith(bytes, OLE2) ? null : `This is not a valid .${extension} file. Its file header does not match.`
+    case 'txt':
+    case 'md':
+    case 'csv': {
+      for (const byte of bytes) {
+        if (byte === 0 || (byte < 0x20 && byte !== 0x09 && byte !== 0x0a && byte !== 0x0d && byte !== 0x0c)) {
+          return 'This looks like a binary file, not plain text.'
+        }
+      }
+      let text: string
+      try {
+        text = new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: true })
+      } catch {
+        return 'Text files must be saved as UTF-8.'
+      }
+      return MARKUP.test(text) ? 'Text files cannot contain HTML or script tags.' : null
+    }
+  }
+}
+
+/** Reject unsupported types, oversized files, dangerous names and files whose content does not match the extension. */
+export async function assertValidDocumentFile(file: File): Promise<DocumentExtension> {
+  const parts = file.name.toLowerCase().split('.').slice(1)
+  if (parts.some((part) => BLOCKED_EXTENSIONS.has(part))) throw new Error('This file type is not allowed.')
+  const extension = parts.length > 0 ? parts[parts.length - 1] : ''
+  if (!isDocumentExtension(extension)) {
+    throw new Error('Choose a PDF, Word, PowerPoint, Excel, text, Markdown, CSV or ZIP file.')
+  }
+  if (file.size <= 0) throw new Error('The selected file is empty.')
+  if (file.size > MAX_DOCUMENT_BYTES) throw new Error('Files must be 50 MB or smaller.')
+  const head = new Uint8Array(await file.slice(0, ['txt', 'md', 'csv'].includes(extension) ? TEXT_SCAN_BYTES : 16).arrayBuffer())
+  const problem = signatureProblem(extension, head)
+  if (problem) throw new Error(problem)
+  return extension
+}
+
+/**
+ * Storage takes the MIME type of an uploaded Blob from the blob itself and ignores the contentType option,
+ * and browsers report '' for .md and some others. Re-tag the file so the bucket allowlist sees the right type.
+ */
+export function withDocumentMime(file: File, extension: DocumentExtension): Blob {
+  return file.slice(0, file.size, DOCUMENT_MIME[extension])
 }
 
 export const DOC_TYPE_LABELS: Record<DocType, string> = {
@@ -59,15 +188,15 @@ export async function signedDocumentUrl(doc: StoredDocument, expiresInSeconds = 
   return data.signedUrl
 }
 
-/** "Software Quality Assurance", 2023 -> "software-quality-assurance-2023.pdf" */
-export function downloadFileName(title: string, examYear: number | null): string {
+/** "Software Quality Assurance", 2023, "docx" -> "software-quality-assurance-2023.docx" */
+export function downloadFileName(title: string, examYear: number | null, extension: string = 'pdf'): string {
   const base = slugify(title) || 'document'
-  return `${examYear ? `${base}-${examYear}` : base}.pdf`
+  return `${examYear ? `${base}-${examYear}` : base}.${extension}`
 }
 
 /** Fetches a one-minute download link and starts the browser download. */
 export async function downloadDocument(doc: StoredDocument & { title: string; exam_year: number | null }) {
-  const filename = downloadFileName(doc.title, doc.exam_year)
+  const filename = downloadFileName(doc.title, doc.exam_year, documentTypeInfo(doc.storage_path).extension)
   const { data, error } = await supabase.storage
     .from(doc.bucket)
     .createSignedUrl(doc.storage_path, 60, { download: filename })

@@ -9,6 +9,7 @@ import {
   DOC_TAG_LABELS,
   DOC_TAGS,
   DOC_TYPE_LABELS,
+  documentTypeInfo,
   downloadDocument,
 } from '../../lib/storage'
 import { supabase } from '../../lib/supabase'
@@ -40,12 +41,12 @@ async function loadDocuments(docType: DocType): Promise<DocumentItem[]> {
 const COPY: Record<DocType, { title: string; description: string; empty: string }> = {
   PAST_PAPER: {
     title: 'Past papers',
-    description: 'Practise with real exam papers from your units. Open one to read it here, or download the PDF.',
+    description: 'Practise with real exam papers from your units. Open one to read it here, or download the file.',
     empty: 'Past papers will appear here once your lecturers publish them.',
   },
   REVISION_NOTES: {
     title: 'Revision materials',
-    description: 'Summaries, notes and study guides for your units. Open one to read it here, or download the PDF.',
+    description: 'Summaries, notes and study guides for your units. Open one to read it here, or download the file.',
     empty: 'Revision materials will appear here once your lecturers publish them.',
   },
 }
@@ -227,6 +228,7 @@ export default function DocumentHub({ mode }: { mode: DocType }) {
                             {doc.units.code}
                           </span>
                         )}
+                        <Badge tone="neutral">{documentTypeInfo(doc.storage_path).label}</Badge>
                         {doc.exam_year && <Badge tone="info">{doc.exam_year}</Badge>}
                         {doc.tags.map((value) => (
                           <Badge key={value} tone="warning">
@@ -258,10 +260,12 @@ export default function DocumentHub({ mode }: { mode: DocType }) {
                       >
                         <Icon name="bookmark" />
                       </button>
-                      <Button variant="secondary" onClick={() => setPreview(doc)}>
-                        <Icon name="eye" className="size-4" />
-                        Preview
-                      </Button>
+                      {documentTypeInfo(doc.storage_path).isPdf && (
+                        <Button variant="secondary" onClick={() => setPreview(doc)}>
+                          <Icon name="eye" className="size-4" />
+                          Preview
+                        </Button>
+                      )}
                       <Button
                         variant="secondary"
                         loading={downloadingId === doc.id}

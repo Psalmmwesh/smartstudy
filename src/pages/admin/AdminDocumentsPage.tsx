@@ -1,3 +1,4 @@
+import { FunctionsHttpError } from '@supabase/supabase-js'
 import { useRef, useState, type FormEvent } from 'react'
 import { useAdminActions } from '../../hooks/useAdminActions'
 import { useAsyncData } from '../../hooks/useAsyncData'
@@ -9,7 +10,12 @@ import {
   DOC_TAG_LABELS,
   DOC_TAGS,
   DOC_TYPE_LABELS,
-  assertValidPdfFile,
+  assertValidDocumentFile,
+  DOCUMENT_ACCEPT,
+  DOCUMENT_MIME,
+  type DocumentExtension,
+  documentTypeInfo,
+  withDocumentMime,
   slugify,
 } from '../../lib/storage'
 import { supabase } from '../../lib/supabase'
@@ -70,6 +76,7 @@ type Draft = {
 
 type ValidationResponse = {
   ok: boolean
+  valid?: boolean
   bucket: string
   path: string
   error?: string
@@ -165,12 +172,12 @@ export default function AdminDocumentsPage() {
     delete found.file
 
     try {
-      await assertValidPdfFile(file)
+      await assertValidDocumentFile(file)
     } catch (cause) {
       found.file =
         cause instanceof Error
           ? cause.message
-          : 'Choose a valid PDF file.'
+          : 'Choose a valid document file.'
 
       setErrors(found)
       setDraft((current) =>
@@ -194,7 +201,7 @@ export default function AdminDocumentsPage() {
             title:
               current.title ||
               file.name
-                .replace(/\.pdf$/i, '')
+                .replace(/\.[a-z0-9]{1,5}$/i, '')
                 .replace(/[_-]+/g, ' ')
                 .trim(),
           }
@@ -229,7 +236,7 @@ export default function AdminDocumentsPage() {
     }
 
     if (!draft.id && !draft.file) {
-      found.file = 'Choose a PDF to upload.'
+      found.file = 'Choose a file to upload.'
     }
 
     setErrors(found)
@@ -277,17 +284,18 @@ export default function AdminDocumentsPage() {
       return
     }
 
-    // Validate the selected PDF before uploading.
+    // Validate the selected file before uploading.
     const file = draft.file!
+    let extension: DocumentExtension
 
     try {
-      await assertValidPdfFile(file)
+      extension = await assertValidDocumentFile(file)
     } catch (cause) {
       setErrors({
         file:
           cause instanceof Error
             ? cause.message
-            : 'Choose a valid PDF file.',
+            : 'Choose a valid document file.',
       })
 
       return
@@ -297,28 +305,27 @@ export default function AdminDocumentsPage() {
 
     const path = `${draft.unitId}/${Date.now()}-${
       slugify(common.title) || 'document'
-    }.pdf`
+    }.${extension}`
 
     const docType = draft.docType
 
     const created = await actions.run(
       async () => {
-        // Upload PDF to Supabase Storage.
+        // Upload to Supabase Storage, keeping the real extension and MIME type.
         const upload = await supabase.storage
           .from(bucket)
-          .upload(path, file, {
-            contentType: 'application/pdf',
+          .upload(path, withDocumentMime(file, extension), {
+            contentType: DOCUMENT_MIME[extension],
             upsert: false,
           })
 
         if (upload.error) {
           throw new Error(
-            `PDF upload failed: ${upload.error.message}`
+            `Upload failed: ${upload.error.message}`
           )
         }
 
-        // The Edge Function returns { ok, bucket, path }.
-        // IMPORTANT: Check "ok", not "valid".
+        // The Edge Function returns { ok, valid, bucket, path }.
         const { data: verified, error: verifyError } =
           await supabase.functions.invoke<ValidationResponse>(
             'admin-document-upload',
@@ -330,14 +337,24 @@ export default function AdminDocumentsPage() {
         if (
           verifyError ||
           !verified?.ok ||
+          verified.valid === false ||
           verified.path !== path ||
           verified.bucket !== bucket
         ) {
           await supabase.storage.from(bucket).remove([path])
 
+          let reason = verified?.error
+          if (!reason && verifyError instanceof FunctionsHttpError) {
+            try {
+              reason = ((await verifyError.context.json()) as { error?: string }).error
+            } catch {
+              // Keep the generic message below.
+            }
+          }
+
           throw new Error(
-            verified?.error ||
-              'The secure validation service could not verify the PDF. Please try again.'
+            reason ||
+              'The secure validation service could not verify the file. Please try again.'
           )
         }
 
@@ -457,7 +474,7 @@ export default function AdminDocumentsPage() {
     <div>
       <PageHeader
         title="Documents"
-        description="Upload past papers and revision notes as PDFs up to 50 MB. Students only see published documents."
+        description="Upload past papers and revision notes (PDF, Word, PowerPoint, Excel, text, CSV or ZIP) up to 50 MB. Students only see published documents."
         actions={
           <Button
             onClick={openNew}
@@ -545,7 +562,7 @@ export default function AdminDocumentsPage() {
                   }
                 >
                   {data.documents.length === 0
-                    ? 'Upload the first PDF for students.'
+                    ? 'Upload the first document for students.'
                     : 'Try a different search or filter.'}
                 </EmptyState>
               ) : (
@@ -568,6 +585,10 @@ export default function AdminDocumentsPage() {
 
                             <Badge>
                               {DOC_TYPE_LABELS[doc.doc_type]}
+                            </Badge>
+
+                            <Badge tone="neutral">
+                              {documentTypeInfo(doc.storage_path).label}
                             </Badge>
 
                             {doc.exam_year && (
@@ -712,17 +733,17 @@ export default function AdminDocumentsPage() {
             {!draft.id && (
               <div>
                 <label
-                  htmlFor="pdf-file"
+                  htmlFor="document-file"
                   className="mb-1.5 block text-sm font-medium text-ink"
                 >
-                  PDF file
+                  Document file
                 </label>
 
                 <input
                   ref={fileRef}
-                  id="pdf-file"
+                  id="document-file"
                   type="file"
-                  accept="application/pdf,.pdf"
+                  accept={DOCUMENT_ACCEPT}
                   onChange={(event) =>
                     void chooseFile(event.target.files?.[0])
                   }
@@ -739,7 +760,7 @@ export default function AdminDocumentsPage() {
                   </p>
                 ) : (
                   <p className="mt-1.5 text-sm text-muted">
-                    PDF only, up to 50 MB.
+                    PDF, Word, PowerPoint, Excel, TXT, MD, CSV or ZIP, up to 50 MB.
                   </p>
                 )}
               </div>

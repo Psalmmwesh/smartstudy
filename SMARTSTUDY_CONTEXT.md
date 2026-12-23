@@ -144,7 +144,7 @@ Catalogue hierarchy: universities → courses → units → episodes → video r
 - Profiles include email, full name, avatar, university, course, year of study, and timestamps.
 - `revision_documents` stores unit/uploader, title/description, document type, Storage bucket/path, file size, exam year, publication status, and timestamps.
 - Document types: `REVISION_NOTES` and `PAST_PAPER`.
-- Private PDF buckets: `revision-docs` and `past-papers` (10 MB limit in supplied schema); public `thumbnails` bucket for images.
+- Private document buckets: `revision-docs` and `past-papers` (50 MB; PDF, Word, PowerPoint, Excel, TXT, MD, CSV and ZIP since migration 009); public `thumbnails` bucket for images.
 - Videos are unlisted YouTube IDs, HTTPS URLs, or MP4 files (up to 50 MB) uploaded to the private `episode-videos` bucket (Phase 7, section 18).
 - Supplied SQL enables RLS and defines published-catalogue, admin, and owner policies.
 - Helpers/triggers include `public.is_admin()`, updated-at triggers, a new-user profile trigger, and a role-escalation guard.
@@ -265,7 +265,7 @@ This section supersedes earlier feature-status statements in sections 5 and 10 w
 - **Overview:** `AdminHomePage.tsx` loads student/unit/episode/document counts, recent students, popular units through `admin_popular_units`, and recent admin logs.
 - **Catalogue:** `AdminCatalogPage.tsx` supports university/course creation, editing, and activation/publication controls.
 - **Units and episodes:** `AdminUnitsPage.tsx` and `AdminUnitPage.tsx` manage units and unit content. Unit thumbnails are supported; inspect the full detail page before assuming every episode-management requirement is complete.
-- **Documents:** `AdminDocumentsPage.tsx` supports PDF upload to the correct bucket, metadata/tags, editing, publication controls, preview, and deletion of the Storage object and database row.
+- **Documents:** `AdminDocumentsPage.tsx` supports document upload (any type in section 19) to the correct bucket, metadata/tags, editing, publication controls, preview, and deletion of the Storage object and database row.
 - **Students:** `AdminStudentsPage.tsx` supports searching/filtering students, viewing enrolment/progress details, and suspending/reactivating accounts.
 - `useAdminActions.ts` wraps admin changes and records audit entries through `admin_logs`.
 
@@ -591,3 +591,31 @@ Imports `jsr:@supabase/supabase-js@2`. Checks the `Origin` against `SMARTSTUDY_A
 
 ### Verification actually run
 `npx tsc --noEmit` clean; `npm run build` passed with dummy env values (deleted afterwards); `deno check` on the function passed **only with `jsr:` swapped for npm**. Migration 008 ran twice on scratch Postgres 16 (fresh, and after the old 006 video file) with 18 policy and constraint checks passing, and its STORAGE-row guard was triggered. **Not run:** real Supabase Storage upload, signed-URL playback, the Edge Function against a live project, any browser test, ESLint (not installed here). The scratch Storage tables are stubs, so storage RLS was tested against stub tables, not Supabase's real storage schema.
+
+## 19. Multiple study document types, Phase 8 (24 December 2026)
+
+Admins can upload `.pdf .doc .docx .ppt .pptx .xls .xlsx .txt .md .csv .zip` (max 50 MB) as past papers and revision documents. This is the design as delivered; it is **not applied or deployed** until the owner approves. `revision_documents` has no schema change: `storage_path` now keeps the real extension, and old rows (all `.pdf`) behave as before.
+
+### Database: `supabase/migrations/009_multi_doc_types.sql` (additive, re-runnable)
+Sets `allowed_mime_types` on `past-papers` and `revision-docs` to the 11 MIME types in `DOCUMENT_MIME` (`src/lib/storage.ts`) and keeps `file_size_limit = 52428800`. It stops with an error if either bucket is missing. Visibility and all storage policies are unchanged, so students still read only objects named by a published `revision_documents` row.
+
+### Edge Function `admin-document-upload` (full replacement; `[functions.admin-document-upload] verify_jwt = false` added to `supabase/config.toml`, where no entry existed before)
+- Auth is unchanged in kind: `Origin` against `SMARTSTUDY_ALLOWED_ORIGINS`, bearer token through `adminClient.auth.getUser`, then `role = 'ADMIN'` and `is_suspended = false`. It imports `jsr:@supabase/supabase-js@2` (the old `esm.sh` import is gone).
+- JSON `{ bucket, path }` verifies an object the browser already uploaded; `FormData` (`file`, `bucket`, `path`) validates and uploads. Success returns `{ ok: true, valid: true, bucket, path, size, extension }`; failures return `{ ok: false, valid: false, error }`.
+- Names: only the 11 extensions pass. `.exe .html .htm .js .bat .sh .svg` (and `.xhtml .mjs .cjs .cmd .php .jar .msi .com .scr .ps1 .vbs .dll`) are rejected even as a middle part, such as `report.exe.pdf`.
+- Content: `%PDF-` for PDF (a UTF-8 BOM is tolerated); `PK\x03\x04` for docx, pptx, xlsx and zip; OLE2 `D0 CF 11 E0` for doc, ppt and xls; for txt, md and csv the first 2 MB must be UTF-8 with no NUL or control bytes, and must not contain HTML or script tags (`<script>`, `<html>`, `<iframe>`, `<svg>`, `<img>`, `<style>` and similar, or `javascript:`). A file that fails any check is **deleted from storage** before the error is returned.
+- Limits of this check: it reads the file signature, not the file's structure. A ZIP or Office file is not scanned for malware, macros or a zip bomb, and a text file is only scanned in its first 2 MB. Files are served from a private bucket by short-lived signed URL, only to signed-in students, and only when published. Admins should still upload only files they trust.
+
+### Frontend
+- `src/lib/storage.ts`: `assertValidDocumentFile` replaces `assertValidPdfFile` (extension allowlist, blocked names, 50 MB, and the same signature rules in the browser). `MAX_PDF_BYTES` became `MAX_DOCUMENT_BYTES`. `documentTypeInfo(path)` gives the extension, label and `isPdf`. `downloadFileName(title, year, extension)` and `downloadDocument` keep the real extension. `withDocumentMime` re-tags the upload, because supabase-js sends a Blob's own type (and ignores `contentType`), and browsers report `''` for `.md`.
+- `AdminDocumentsPage.tsx`: accepts all types, keeps the extension in `storage_path`, shows a type badge per row, and now shows the function's rejection reason.
+- `PdfPreviewModal.tsx`: PDFs render in the viewer as before. Other types get a file-type badge, a short explanation and a "Download Word / PowerPoint / Excel / ZIP ..." button, with no signed-URL fetch and no iframe.
+- `DocumentHub.tsx` and `ModuleDocumentHub.tsx`: a type badge on every card; the Preview button appears for PDFs only, Download for all.
+- AI Examiner: the past-paper picker (`ExtractTab.tsx`) lists PDFs only, because Gemini extraction reads PDFs. `ai-examiner` already rejects any file without a `%PDF-` header.
+- `courses!units_course_id_fkey` hints are unchanged.
+
+### Deploy order (owner approval needed for each step)
+1. Run 009 in the SQL Editor. 2. `supabase functions deploy admin-document-upload --no-verify-jwt`. 3. Push the frontend. Deploy the function before the frontend; an old function would delete any non-PDF upload as "not a valid PDF". Deploy 009 before the frontend as well, or Storage rejects the new MIME types.
+
+### Verification actually run
+`npx tsc --noEmit` clean; `npm run build` passed with dummy env values (deleted afterwards); `deno check` on the function passed only with `jsr:` swapped for npm. The signature and filename rules (client copy and server copy, 59 checks including HTML-in-text, binary-as-text, wrong-signature and double-extension cases) passed in Deno. Migration 009 ran twice on scratch Postgres 16 (both buckets updated to 11 MIME types, missing-bucket guard fired, `.docx` read policy checked against stub storage tables). **Not run:** a real upload of each file type to Supabase Storage (including whether Storage accepts `text/markdown`), the Edge Function on a live project, any browser test, ESLint.
